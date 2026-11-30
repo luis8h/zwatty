@@ -1,90 +1,89 @@
-use crossterm::event;
-use ratatui::crossterm::event::{Event as CrosstermEvent, KeyEvent, MouseEvent};
+use futures::StreamExt;
+use libzwatty::ftms::BleDeviceInfo;
+use ratatui::crossterm::event::{
+    Event as CrosstermEvent, EventStream, KeyEvent, KeyEventKind, MouseEvent,
+};
+use std::time::Duration;
 use thiserror::Error;
-use std::{
-    sync::mpsc::{self, RecvError}, thread, time::{Duration, Instant},
+use tokio::{
+    sync::mpsc,
+    task::JoinHandle,
+    time::{self, MissedTickBehavior},
 };
 
-/// Terminal events.
-#[derive(Clone, Copy, Debug)]
-pub enum Event {
-    /// Terminal tick.
-    Tick,
-    /// Key press.
-    Key(KeyEvent),
-    /// Mouse click/scroll.
-    Mouse(MouseEvent),
-    /// Terminal resize.
-    Resize(u16, u16),
+/// Events produced by your own async tasks (BLE, etc.).
+#[derive(Debug)]
+pub enum AppEvent {
+    DevicesUpdated(Vec<BleDeviceInfo>),
+    BleError(String),
 }
 
-/// Terminal event handler.
+/// Everything the main loop can receive.
 #[derive(Debug)]
-pub struct EventHandler {
-    /// Event sender channel.
-    #[allow(dead_code)]
-    sender: mpsc::Sender<Event>,
-    /// Event receiver channel.
-    receiver: mpsc::Receiver<Event>,
-    /// Event handler thread.
-    #[allow(dead_code)]
-    handler: thread::JoinHandle<()>,
+pub enum Event {
+    Tick,
+    Key(KeyEvent),
+    Mouse(MouseEvent),
+    Resize(u16, u16),
+    App(AppEvent),
 }
 
 #[derive(Debug, Error)]
 pub enum EventHandlerError {
-    #[error("Recv Event Error: {0}")]
-    RecvEventError(#[from] RecvError)
+    #[error("event channel closed")]
+    ChannelClosed,
+}
+
+#[derive(Debug)]
+pub struct EventHandler {
+    sender: mpsc::UnboundedSender<Event>,
+    receiver: mpsc::UnboundedReceiver<Event>,
+    task: JoinHandle<()>,
 }
 
 impl EventHandler {
-    pub fn new(tick_rate: u64) -> Self {
-        let tick_rate = Duration::from_millis(tick_rate);
-        let (sender, receiver) = mpsc::channel();
+    pub fn new(tick_rate: Duration) -> Self {
+        let (sender, receiver) = mpsc::unbounded_channel();
+        let tx = sender.clone();
 
-        let handler = {
-            let sender = sender.clone();
+        let task = tokio::spawn(async move {
+            let mut reader = EventStream::new();
+            let mut tick = time::interval(tick_rate);
+            tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
 
-            thread::spawn(move || {
-                let mut last_tick = Instant::now();
-
-                loop {
-                    let timeout = tick_rate
-                        .checked_sub(last_tick.elapsed())
-                        .unwrap_or(tick_rate);
-
-                    if event::poll(timeout).expect("unable to poll for event") {
-                        match event::read().expect("unable to read event") {
-                            CrosstermEvent::Key(e) => {
-                                if e.kind == event::KeyEventKind::Press {
-                                    sender.send(Event::Key(e))
-                                } else {
-                                    Ok(())
-                                }
-                            }
-                            CrosstermEvent::Mouse(e) => sender.send(Event::Mouse(e)),
-                            CrosstermEvent::Resize(w, h) => sender.send(Event::Resize(w, h)),
-                            _e => unimplemented!("{_e:#?}"),
-                        }
-                        .expect("failed to send terminal event")
-                    }
-
-                    if last_tick.elapsed() >= tick_rate {
-                        sender.send(Event::Tick).expect("failed to send tick event");
-                        last_tick = Instant::now();
-                    }
+            loop {
+                let event = tokio::select! {
+                    _ = tx.closed() => break,
+                    _ = tick.tick() => Event::Tick,
+                    maybe = reader.next() => match maybe {
+                        Some(Ok(CrosstermEvent::Key(k))) if k.kind == KeyEventKind::Press => Event::Key(k),
+                        Some(Ok(CrosstermEvent::Mouse(m))) => Event::Mouse(m),
+                        Some(Ok(CrosstermEvent::Resize(w, h))) => Event::Resize(w, h),
+                        Some(Ok(_)) => continue, // focus, paste, key release...
+                        Some(Err(_)) | None => break,
+                    },
+                };
+                if tx.send(event).is_err() {
+                    break;
                 }
-            })
-        };
+            }
+        });
 
-        Self {
-            sender,
-            receiver,
-            handler,
-        }
+        Self { sender, receiver, task }
     }
 
-    pub fn next(&self) -> Result<Event, EventHandlerError> {
-        Ok(self.receiver.recv()?)
+    /// Hand this to your BLE task so it can push `Event::App(..)` messages.
+    pub fn sender(&self) -> mpsc::UnboundedSender<Event> {
+        self.sender.clone()
+    }
+
+    pub async fn next(&mut self) -> Result<Event, EventHandlerError> {
+        self.receiver.recv().await.ok_or(EventHandlerError::ChannelClosed)
+    }
+}
+
+impl Drop for EventHandler {
+    fn drop(&mut self) {
+        self.task.abort();
     }
 }

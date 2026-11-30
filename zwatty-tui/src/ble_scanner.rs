@@ -1,38 +1,43 @@
 use std::time::Duration;
 
-use libzwatty::ftms::{BleDeviceInfo, BleWrapper};
+use libzwatty::ftms::BleWrapper;
 use tokio::sync::mpsc::UnboundedSender;
 
-pub enum AppEvent {
-    DevicesUpdated(Vec<BleDeviceInfo>),
-    BleError(String),
-}
+use crate::event::{AppEvent, Event};
 
-pub fn spawn_ble_scanner(tx: UnboundedSender<AppEvent>) {
+pub fn spawn_ble_scanner(tx: UnboundedSender<Event>) {
     tokio::spawn(async move {
+        let send = |e: AppEvent| tx.send(Event::App(e));
+
         let ble = match BleWrapper::try_new().await {
             Ok(ble) => ble,
             Err(err) => {
-                _ = tx.send(AppEvent::BleError(err.to_string()));
+                _ = send(AppEvent::BleError(err.to_string()));
                 return;
             }
         };
 
         if let Err(err) = ble.start_scan().await {
-            _ = tx.send(AppEvent::BleError(err.to_string()));
+            _ = send(AppEvent::BleError(err.to_string()));
             return;
         }
 
         let mut interval = tokio::time::interval(Duration::from_secs(1));
         loop {
-            interval.tick().await;
+            tokio::select! {
+                _ = tx.closed() => return, // UI is gone, stop scanning
+                _ = interval.tick() => {}
+            }
 
             let event = match ble.get_devices().await {
-                Ok(devices) => AppEvent::DevicesUpdated(devices),
+                Ok(mut devices) => {
+                    devices.sort_unstable_by(|a, b| a.name.cmp(&b.name));
+                    AppEvent::DevicesUpdated(devices)
+                }
                 Err(err) => AppEvent::BleError(err.to_string()),
             };
 
-            if tx.send(event).is_err() {
+            if send(event).is_err() {
                 return;
             }
         }

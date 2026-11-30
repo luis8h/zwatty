@@ -8,6 +8,7 @@ repository.workspace = true
 description = "Terminal user interface for zwatty"
 
 [dependencies]
+color-eyre = "0.6.5"
 crossterm = { version = "0.29.0", features = ["event-stream"] }
 futures = "0.3.34"
 libzwatty = { workspace = true }
