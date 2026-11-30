@@ -2300,5 +2300,6 @@ dependencies = [
  "futures",
  "libzwatty",
  "ratatui",
+ "thiserror 2.0.21",
  "tokio",
 ]

@@ -1,106 +1,42 @@
 use std::io;
 
-use crossterm::event::{Event, EventStream, KeyCode, KeyEvent, KeyEventKind};
-use futures::StreamExt;
-use libzwatty::ftms::BleDeviceInfo;
-use ratatui::{
-    DefaultTerminal, Frame,
-    buffer::Buffer,
-    layout::Rect,
-    widgets::{Block, List, Widget},
-};
-
-use crate::ble_scanner::AppEvent;
+use ratatui::{Terminal, backend::CrosstermBackend};
 
 mod ble_scanner;
 
 pub mod app;
 pub mod event;
-pub mod ui;
 pub mod tui;
+pub mod ui;
 pub mod update;
 
+use app::App;
+use event::{Event, EventHandler};
 
+use crate::tui::Tui;
 
-#[tokio::main]
-async fn main() -> io::Result<()> {
-    let mut terminal = ratatui::init();
-    let result = App::default().run(&mut terminal).await;
-    ratatui::restore();
-    result
-}
+// #[tokio::main]
+fn main() -> io::Result<()> {
+    let mut app = App::new();
 
-#[derive(Debug, Default)]
-pub struct App {
-    exit: bool,
-    devices: Vec<BleDeviceInfo>,
-    status: Option<String>,
-}
+    let backend = CrosstermBackend::new(std::io::stderr());
+    let terminal = Terminal::new(backend)?;
+    let events = EventHandler::new(250);
+    let mut tui = Tui::new(terminal, events);
+    tui.enter().expect("failed to enter tui");
 
-impl App {
-    async fn run(&mut self, terminal: &mut DefaultTerminal) -> io::Result<()> {
-        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<AppEvent>();
-        ble_scanner::spawn_ble_scanner(tx);
+    while !app.exit {
+        tui.draw(&mut app).expect("failed to draw tui");
 
-        let mut events = EventStream::new();
-
-        terminal.draw(|f| self.draw(f))?;
-
-        while !self.exit {
-            tokio::select! {
-                maybe_event = events.next() => {
-                    match maybe_event {
-                        Some(Ok(Event::Key(key))) if key.kind == KeyEventKind::Press => {
-                            self.handle_key_event(key);
-                        },
-                        Some(Ok(_)) => {},
-                        Some(Err(e)) => return Err(e),
-                        None => break,
-
-                    }
-                },
-                Some(msg) = rx.recv() => {
-                    match msg {
-                        AppEvent::DevicesUpdated(mut devices) => {
-                            devices.sort_unstable_by(|a, b| a.name.cmp(&b.name));
-                            self.devices = devices;
-                        },
-                        AppEvent::BleError(err) => {
-                            self.status = Some(err);
-                        },
-                    }
-                }
-            }
-
-            terminal.draw(|frame| self.draw(frame))?;
-        }
-
-        Ok(())
+        match tui.events.next().expect("failed to retrieve next event") {
+            Event::Tick => {}
+            Event::Key(key_event) => update::update(&mut app, key_event),
+            Event::Mouse(_) => {}
+            Event::Resize(_, _) => {}
+        };
     }
 
-    fn draw(&self, frame: &mut Frame) {
-        frame.render_widget(self, frame.area());
-    }
+    tui.exit();
 
-    fn handle_key_event(&mut self, key_event: KeyEvent) {
-        match key_event.code {
-            KeyCode::Char('q') => self.exit(),
-            _ => {}
-        }
-    }
-
-    fn exit(&mut self) {
-        self.exit = true;
-    }
-}
-
-impl Widget for &App {
-    fn render(self, area: Rect, buf: &mut Buffer)
-    where
-        Self: Sized,
-    {
-        List::new(self.devices.iter().map(|d| d.name.as_str()))
-            .block(Block::bordered().title("Devices"))
-            .render(area, buf);
-    }
+    Ok(())
 }
