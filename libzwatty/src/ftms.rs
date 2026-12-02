@@ -5,6 +5,8 @@ use btleplug::{
 };
 
 use thiserror::Error;
+use tokio_stream::Stream;
+use tokio_stream::StreamExt;
 // use uuid::Uuid;
 
 // const FTMS_UUID: Uuid = Uuid::from_u128(0x00001826_0000_1000_8000_00805f9b34fb);
@@ -63,6 +65,20 @@ impl BleWrapper {
         Ok(())
     }
 
+    pub async fn scan(
+        &self,
+    ) -> Result<std::pin::Pin<Box<dyn Stream<Item = btleplug::api::CentralEvent> + Send>>, FtmsError> {
+        self.start_scan().await?;
+
+        let events = self.adapter.events().await?;
+
+        let taken = events.filter(|e| {
+            true
+        });
+
+        Ok(Box::pin(taken))
+    }
+
     pub async fn get_devices(&self) -> Result<Vec<BleDeviceInfo>, FtmsError> {
         let peripherals = self.adapter.peripherals().await?;
         let mut devices: Vec<BleDeviceInfo> = Vec::with_capacity(peripherals.len());
@@ -73,5 +89,20 @@ impl BleWrapper {
         }
 
         Ok(devices)
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+
+    #[tokio::test]
+    async fn test_anything() {
+        let ble = BleWrapper::try_new().await.expect("error creating ble wrapper");
+        let mut st = ble.scan().await.expect("error creating stream");
+
+        while let Some(e) = st.next().await {
+            println!("{:?}", e);
+        }
     }
 }
