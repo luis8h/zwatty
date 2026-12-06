@@ -914,6 +914,7 @@ name = "libzwatty"
 version = "0.0.1"
 dependencies = [
  "btleplug",
+ "futures",
  "thiserror 2.0.21",
  "tokio",
  "tokio-stream",
