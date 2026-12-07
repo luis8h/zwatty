@@ -65,33 +65,6 @@ impl BleWrapper {
         Ok(())
     }
 
-    pub fn scan(
-        &self,
-    ) -> impl Future<
-        Output = Result<std::pin::Pin<Box<dyn Stream<Item = BleDeviceInfo> + Send>>, FtmsError>,
-    > {
-        async move {
-            self.start_scan().await?;
-
-            let events = self.adapter.events().await?;
-
-            let taken = events.filter_map(|e| async move {
-                match e {
-                    CentralEvent::DeviceDiscovered(_) => Some(BleDeviceInfo {
-                        id: "TestID".into(),
-                        name: Some("TestName".into()),
-                    }),
-                    _ => None,
-                }
-            });
-
-            // Ok(Box::pin(taken))
-            let stream: std::pin::Pin<Box<dyn Stream<Item = BleDeviceInfo> + Send + '_>> =
-                Box::pin(taken);
-            Ok(stream)
-        }
-    }
-
     pub async fn get_devices(&self) -> Result<Vec<BleDeviceInfo>, FtmsError> {
         let peripherals = self.adapter.peripherals().await?;
         let mut devices: Vec<BleDeviceInfo> = Vec::with_capacity(peripherals.len());
@@ -109,15 +82,4 @@ impl BleWrapper {
 mod test {
     use super::*;
 
-    #[tokio::test]
-    async fn test_anything() {
-        let ble = BleWrapper::try_new()
-            .await
-            .expect("error creating ble wrapper");
-        let mut st = ble.scan().await.expect("error creating stream");
-
-        while let Some(e) = st.next().await {
-            println!("{:?}", e);
-        }
-    }
 }
