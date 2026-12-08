@@ -1,12 +1,13 @@
-use libzwatty::ftms::BleDeviceInfo;
+use libzwatty::ftms::ble_device::BleDevice;
 use ratatui::widgets::ListState;
 
 #[derive(Debug, Default)]
 pub struct App {
     pub exit: bool,
-    pub devices: Vec<BleDeviceInfo>,
+    pub devices: Vec<BleDevice>,
     pub status: Option<String>,
     pub device_list_state: ListState,
+    pub filter_supported: bool,
 }
 
 impl App {
