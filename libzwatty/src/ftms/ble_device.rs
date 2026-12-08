@@ -2,12 +2,24 @@ use super::cfg::FTMS_UUID;
 use btleplug::api::Peripheral as _;
 use btleplug::platform::{Peripheral, PeripheralId};
 
-#[derive(Debug, PartialEq, Eq, Clone)]
+#[derive(Debug, PartialEq, Eq, Clone, Hash)]
 pub struct DeviceId(pub(crate) PeripheralId);
 
 impl From<PeripheralId> for DeviceId {
     fn from(id: PeripheralId) -> Self {
         Self(id)
+    }
+}
+
+impl From<DeviceId> for PeripheralId {
+    fn from(id: DeviceId) -> PeripheralId {
+        id.0
+    }
+}
+
+impl AsRef<PeripheralId> for DeviceId {
+    fn as_ref(&self) -> &PeripheralId {
+        &self.0
     }
 }
 

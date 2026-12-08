@@ -30,6 +30,13 @@ fn on_key(app: &mut App, key: KeyEvent) {
         KeyCode::Down => app.device_list_state.select_next(),
         KeyCode::Up => app.device_list_state.select_previous(),
         KeyCode::Char('f') => app.filter_supported = !app.filter_supported,
+        KeyCode::Char('s') => {
+            if app.scan_enabled {
+                // stop scanning and disable
+            } else {
+                // start scanning and enable
+            }
+        },
         KeyCode::Char('c' | 'C') if key.modifiers == KeyModifiers::CONTROL => app.exit(),
         _ => {}
     }

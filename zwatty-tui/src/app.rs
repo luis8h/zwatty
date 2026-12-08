@@ -8,6 +8,7 @@ pub struct App {
     pub status: Option<String>,
     pub device_list_state: ListState,
     pub filter_supported: bool,
+    pub scan_enabled: bool,
 }
 
 impl App {

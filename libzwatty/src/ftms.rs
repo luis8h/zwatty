@@ -1,11 +1,10 @@
 use btleplug::{
-    api::{Central, Manager as _, ScanFilter},
-    platform::{Adapter, Manager},
+    api::{Central, Manager as _, Peripheral, ScanFilter}, platform::{Adapter, Manager},
 };
 
 use thiserror::Error;
 
-use crate::ftms::ble_device::BleDevice;
+use crate::ftms::ble_device::{BleDevice, DeviceId};
 
 pub mod ble_device;
 mod cfg;
@@ -42,6 +41,14 @@ impl BleWrapper {
 
     pub async fn stop_scan(&self) -> Result<(), FtmsError> {
         self.adapter.stop_scan().await?;
+        Ok(())
+    }
+
+    // NOTE: next up: implement a connect method that enables streaming of all the data that
+    // the device provides into a log in the tui maybe
+    pub async fn connect(&self, id: &DeviceId) -> Result<(), FtmsError> {
+        let peri = self.adapter.peripheral(id.as_ref()).await?;
+        peri.connect().await?;
         Ok(())
     }
 

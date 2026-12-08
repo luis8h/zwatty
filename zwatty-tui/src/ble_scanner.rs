@@ -5,6 +5,8 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use crate::event::{AppEvent, Event};
 
+// maybe use a channel to input messages like start and stop scanning here too?
+// or use this only for scanning and stop it by dropping the channel??
 pub fn spawn_ble_scanner(tx: UnboundedSender<Event>) {
     tokio::spawn(async move {
         let send = |e: AppEvent| tx.send(Event::App(e));
