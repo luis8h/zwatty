@@ -1,9 +1,9 @@
 use std::{io, time::Duration};
 
 use color_eyre::Result;
+use libzwatty::ble::BleService;
 use ratatui::{Terminal, backend::CrosstermBackend};
 
-mod ble_scanner;
 pub mod app;
 pub mod event;
 pub mod tui;
@@ -13,6 +13,9 @@ pub mod update;
 use app::App;
 use event::EventHandler;
 use tui::Tui;
+
+use crate::event::AppEvent;
+use crate::event::Event;
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -33,13 +36,31 @@ async fn main() -> Result<()> {
 }
 
 async fn run(app: &mut App, tui: &mut Tui) -> Result<()> {
-    // Hand a sender to background tasks (BLE etc.)
-    ble_scanner::spawn_ble_scanner(tui.events.sender());
+    let mut ble = BleService::spawn().await.expect("ble service failed");
 
-    while !app.exit {
-        tui.draw(app)?;
-        let event = tui.events.next().await?;
-        update::update(app, event);
+    let result: Result<()> = async {
+        loop {
+            tui.draw(app)?;
+
+            let event = tokio::select! {
+                event = tui.events.next() => event?,
+                event = ble.events.recv() => {
+                    match event {
+                        Some(event) => Event::App(AppEvent::Ble(event)),
+                        None => break, // TODO: handle this case properly
+                    }
+                }
+            };
+            update::update(app, event, &ble.commands);
+
+            if app.exit {
+                break;
+            }
+        }
+
+        Ok(())
     }
-    Ok(())
+    .await;
+
+    result
 }

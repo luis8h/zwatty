@@ -1,5 +1,5 @@
 use futures::StreamExt;
-use libzwatty::ftms::ble_device::BleDevice;
+use libzwatty::ble::BleEvent;
 use ratatui::crossterm::event::{
     Event as CrosstermEvent, EventStream, KeyEvent, KeyEventKind, MouseEvent,
 };
@@ -14,8 +14,7 @@ use tokio::{
 /// Events produced by your own async tasks (BLE, etc.).
 #[derive(Debug)]
 pub enum AppEvent {
-    DevicesUpdated(Vec<BleDevice>),
-    BleError(String),
+    Ble(BleEvent),
 }
 
 /// Everything the main loop can receive.

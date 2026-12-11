@@ -17,6 +17,12 @@ impl From<DeviceId> for PeripheralId {
     }
 }
 
+impl From<DeviceId> for String {
+    fn from(value: DeviceId) -> Self {
+        value.0.to_string()
+    }
+}
+
 impl AsRef<PeripheralId> for DeviceId {
     fn as_ref(&self) -> &PeripheralId {
         &self.0
