@@ -1,12 +1,8 @@
 use ratatui::{
-    Frame,
-    layout::{Constraint, Flex, Layout},
-    style::{Color, Modifier, Style},
-    text::{Line, Span},
-    widgets::{Block, List},
+    Frame, layout::{Constraint, Flex, Layout}, style::{Color, Modifier, Style}, text::{Line, Span}, widgets::{Block, List, ListItem},
 };
 
-use crate::app::{App, BleDeviceWrapper};
+use crate::{app::App, toasts::render_toast_stack};
 
 pub fn render(app: &mut App, frame: &mut Frame) {
     let [sidebar_area, main_area] =
@@ -21,27 +17,34 @@ pub fn render(app: &mut App, frame: &mut Frame) {
 
     frame.render_widget(checkbox_line("scanning", app.scan_enabled, false), c2);
 
-    let items: Vec<&BleDeviceWrapper> = app
+    let list_items: Vec<ListItem> = app
         .devices
         .iter()
-        .filter(|d| {
-            if app.filter_enabled {
-                return d.is_supported;
-            }
-            true
+        .filter(|d| !app.filter_enabled || d.is_supported)
+        .map(|d| {
+            let color = if d.is_connected {
+                Color::Cyan
+            } else {
+                Color::White
+            };
+
+            ListItem::new(Line::from(Span::styled(
+                d.name.as_str(),
+                Style::default().fg(color),
+            )))
         })
         .collect();
 
-    let items_str: Vec<&str> = items.iter().map(|d| d.name.as_str()).collect();
-
     frame.render_stateful_widget(
-        List::new(items_str)
+        List::new(list_items)
             .highlight_style(Modifier::REVERSED)
             .highlight_symbol("> ")
             .block(Block::bordered().title("Devices")),
         main_area,
         &mut app.device_list_state,
-    )
+    );
+
+    render_toast_stack(frame, &mut app.toasts);
 }
 
 fn checkbox_line<'a>(label: &'a str, enabled: bool, focused: bool) -> Line<'a> {

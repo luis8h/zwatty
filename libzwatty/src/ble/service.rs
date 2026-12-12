@@ -1,18 +1,28 @@
 use std::time::Duration;
 
+use crate::ble::DeviceId;
 use btleplug::{
-    api::{Central, Manager as _, ScanFilter},
-    platform::Manager,
+    api::{Central, Manager as _, Peripheral as _, ScanFilter},
+    platform::{Adapter, Manager, Peripheral, PeripheralId},
 };
+
 use super::BleDevice;
 use futures::StreamExt;
 use thiserror::Error;
-use tokio::{sync::mpsc, task::JoinHandle};
+use tokio::{
+    sync::{mpsc, oneshot},
+    task::JoinHandle,
+};
 use tokio_stream::wrappers::UnboundedReceiverStream;
 
 pub enum BleCommand {
     StartScan,
     StopScan,
+    Connect(DeviceId),
+    ResolveByString {
+        id: String,
+        respond_to: oneshot::Sender<Result<BleDevice, ServiceError>>,
+    },
 }
 
 #[derive(Debug)]
@@ -21,6 +31,7 @@ pub enum BleEvent {
     ScanStarted,
     ScanStopped,
     Error(ServiceError),
+    Connected(BleDevice),
 }
 
 #[derive(Debug, Error)]
@@ -30,6 +41,15 @@ pub enum ServiceError {
 
     #[error("No ble Adapter")]
     NoAdapter,
+
+    #[error("Device not found")]
+    DeviceNotFound,
+
+    #[error("BLE service task is no longer running")]
+    ServiceClosed(#[from] tokio::sync::mpsc::error::SendError<BleCommand>),
+
+    #[error("BLE service dropped response channel before replying")]
+    ResponseDropped(#[from] tokio::sync::oneshot::error::RecvError),
 }
 
 pub struct BleService {
@@ -72,7 +92,7 @@ impl BleService {
                                 if !Self::send_event(&event_tx, event) {
                                     break 'run;
                                 }
-                            }
+                            },
                             BleCommand::StopScan => {
                                 let event = match adapter.stop_scan().await {
                                     Err(err) => BleEvent::Error(ServiceError::BleError(err)),
@@ -85,6 +105,27 @@ impl BleService {
                                     break 'run;
                                 }
                             },
+                            BleCommand::Connect(id) => {
+                                let event = match Self::connect_device(&adapter, id.as_ref()).await {
+                                    Ok(device) => {BleEvent::Connected(device)},
+                                    Err(err) => {BleEvent::Error(err)},
+                                };
+
+                                if !Self::send_event(&event_tx, event) {
+                                    break 'run;
+                                }
+                            },
+                            BleCommand::ResolveByString{id, respond_to} => {
+                                let device: Result<BleDevice, ServiceError> = match Self::resolve_peripheral_by_str(&adapter, &id).await {
+                                    Some(peripheral) => {
+                                        BleDevice::load_from_peripheral(&peripheral).await.map_err(ServiceError::from)
+                                    }
+                                    None => Err(ServiceError::DeviceNotFound),
+                                };
+
+                                // TODO: logging could be introduced here
+                                let _ = respond_to.send(device);
+                            }
                         }
                     }
                     // TODO: currently this uses simple polling -> could be changed to use btle
@@ -132,5 +173,34 @@ impl BleService {
             return false;
         }
         true
+    }
+
+    async fn connect_device(
+        adapter: &Adapter,
+        id: &PeripheralId,
+    ) -> Result<BleDevice, ServiceError> {
+        let peripheral = adapter.peripheral(id).await?;
+        peripheral.connect().await?;
+        Ok(BleDevice::load_from_peripheral(&peripheral).await?)
+    }
+
+    pub async fn find_by_id_string(&self, id: impl Into<String>) -> Result<BleDevice, ServiceError> {
+        let (tx, rx) = oneshot::channel();
+        let cmd = BleCommand::ResolveByString {
+            id: id.into(),
+            respond_to: tx,
+        };
+        self.commands.send(cmd)?;
+        rx.await?
+    }
+
+    async fn resolve_peripheral_by_str(adapter: &Adapter, target_id: &str) -> Option<Peripheral> {
+        let peripherals = adapter.peripherals().await.ok()?;
+        for p in peripherals {
+            if p.id().to_string() == target_id {
+                return Some(p);
+            }
+        }
+        None
     }
 }

@@ -34,6 +34,7 @@ pub struct BleDevice {
     pub id: DeviceId,
     pub name: Option<String>,
     pub is_supported: bool,
+    pub is_connected: bool,
 }
 
 impl BleDevice {
@@ -48,6 +49,7 @@ impl BleDevice {
             id: value.id().into(),
             name: props.and_then(|p| p.local_name),
             is_supported: supports_ftms,
+            is_connected: value.is_connected().await?,
         })
     }
 }

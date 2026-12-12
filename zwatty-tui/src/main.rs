@@ -9,6 +9,8 @@ pub mod event;
 pub mod tui;
 pub mod ui;
 pub mod update;
+mod toasts;
+mod logging;
 
 use app::App;
 use event::EventHandler;
@@ -20,6 +22,8 @@ use crate::event::Event;
 #[tokio::main]
 async fn main() -> Result<()> {
     color_eyre::install()?;
+    logging::init_logging()?;
+    tracing::info!("Starting application");
 
     let mut app = App::new();
 
@@ -51,7 +55,9 @@ async fn run(app: &mut App, tui: &mut Tui) -> Result<()> {
                     }
                 }
             };
-            update::update(app, event, &ble.commands);
+            // NOTE: use only short async tasks in update (longer ones need to be offloaded into a
+            // short lived tokio task)
+            update::update(app, event, &ble).await;
 
             if app.exit {
                 break;
