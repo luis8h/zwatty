@@ -1,9 +1,11 @@
 use std::time::Duration;
 
+use crate::ble::DeviceId;
 use btleplug::{
-    api::{Central, Manager as _, ScanFilter},
-    platform::Manager,
+    api::{Central, Manager as _, Peripheral, ScanFilter},
+    platform::{Adapter, Manager, PeripheralId},
 };
+
 use super::BleDevice;
 use futures::StreamExt;
 use thiserror::Error;
@@ -13,6 +15,7 @@ use tokio_stream::wrappers::UnboundedReceiverStream;
 pub enum BleCommand {
     StartScan,
     StopScan,
+    Connect(DeviceId),
 }
 
 #[derive(Debug)]
@@ -21,6 +24,7 @@ pub enum BleEvent {
     ScanStarted,
     ScanStopped,
     Error(ServiceError),
+    Connected(BleDevice),
 }
 
 #[derive(Debug, Error)]
@@ -72,7 +76,7 @@ impl BleService {
                                 if !Self::send_event(&event_tx, event) {
                                     break 'run;
                                 }
-                            }
+                            },
                             BleCommand::StopScan => {
                                 let event = match adapter.stop_scan().await {
                                     Err(err) => BleEvent::Error(ServiceError::BleError(err)),
@@ -81,6 +85,16 @@ impl BleService {
                                         BleEvent::ScanStopped
                                     },
                                 };
+                                if !Self::send_event(&event_tx, event) {
+                                    break 'run;
+                                }
+                            },
+                            BleCommand::Connect(id) => {
+                                let event = match Self::connect_device(&adapter, id.as_ref()).await {
+                                    Ok(device) => {BleEvent::Connected(device)},
+                                    Err(err) => {BleEvent::Error(err)},
+                                };
+
                                 if !Self::send_event(&event_tx, event) {
                                     break 'run;
                                 }
@@ -132,5 +146,14 @@ impl BleService {
             return false;
         }
         true
+    }
+
+    async fn connect_device(
+        adapter: &Adapter,
+        id: &PeripheralId,
+    ) -> Result<BleDevice, ServiceError> {
+        let peripheral = adapter.peripheral(id).await?;
+        peripheral.connect().await?;
+        Ok(BleDevice::load_from_peripheral(&peripheral).await?)
     }
 }

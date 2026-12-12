@@ -35,6 +35,9 @@ fn on_ble_event(event: BleEvent, app: &mut App) {
         BleEvent::ScanStarted => app.scan_enabled = true,
         BleEvent::ScanStopped => app.scan_enabled = false,
         BleEvent::Error(_service_error) => todo!(),
+        BleEvent::Connected(device) => {
+
+        },
     }
 }
 
