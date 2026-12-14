@@ -71,7 +71,6 @@ impl EventHandler {
         Self { sender, receiver, task }
     }
 
-    /// Hand this to your BLE task so it can push `Event::App(..)` messages.
     pub fn sender(&self) -> mpsc::UnboundedSender<Event> {
         self.sender.clone()
     }
