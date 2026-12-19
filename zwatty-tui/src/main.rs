@@ -1,7 +1,7 @@
 use std::{io, time::Duration};
 
 use color_eyre::Result;
-use libzwatty::ble::BleService;
+use libzwatty::ble::BleRuntime;
 use ratatui::{Terminal, backend::CrosstermBackend};
 
 pub mod app;
@@ -43,7 +43,7 @@ async fn main() -> Result<()> {
 }
 
 async fn run(app: &mut App, tui: &mut Tui, event_tx: &UnboundedSender<Event>) -> Result<()> {
-    let mut ble = BleService::spawn().await.expect("ble service failed");
+    let mut ble = BleRuntime::spawn().await.expect("ble service failed");
 
     let result: Result<()> = async {
         loop {
