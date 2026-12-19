@@ -6,14 +6,15 @@ use ratatui::{Terminal, backend::CrosstermBackend};
 
 pub mod app;
 pub mod event;
+mod logging;
+mod toasts;
 pub mod tui;
 pub mod ui;
 pub mod update;
-mod toasts;
-mod logging;
 
 use app::App;
 use event::EventHandler;
+use tokio::sync::mpsc::UnboundedSender;
 use tui::Tui;
 
 use crate::event::AppEvent;
@@ -32,14 +33,16 @@ async fn main() -> Result<()> {
     let events = EventHandler::new(Duration::from_millis(250));
     let mut tui = Tui::new(terminal, events);
 
+    let event_tx = tui.events.sender();
+
     tui.enter()?;
-    let result = run(&mut app, &mut tui).await;
+    let result = run(&mut app, &mut tui, &event_tx).await;
     tui.exit()?; // always runs, even if the loop failed
 
     result
 }
 
-async fn run(app: &mut App, tui: &mut Tui) -> Result<()> {
+async fn run(app: &mut App, tui: &mut Tui, event_tx: &UnboundedSender<Event>) -> Result<()> {
     let mut ble = BleService::spawn().await.expect("ble service failed");
 
     let result: Result<()> = async {
@@ -55,9 +58,8 @@ async fn run(app: &mut App, tui: &mut Tui) -> Result<()> {
                     }
                 }
             };
-            // NOTE: use only short async tasks in update (longer ones need to be offloaded into a
-            // short lived tokio task)
-            update::update(app, event, &ble).await;
+            // NOTE: this method should stay sync -> async methods need to be put into spawned tasks
+            update::update(app, event, &ble.handle, event_tx);
 
             if app.exit {
                 break;

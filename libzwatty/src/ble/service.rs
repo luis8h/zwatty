@@ -1,7 +1,7 @@
 use futures::future::join_all;
 use std::time::Duration;
 
-use crate::ble::DeviceId;
+use crate::ble::{BleError, BleHandle, DeviceId};
 use btleplug::{
     api::{Central, Manager as _, Peripheral as _, ScanFilter},
     platform::{Adapter, Manager, Peripheral, PeripheralId},
@@ -9,7 +9,6 @@ use btleplug::{
 
 use super::BleDevice;
 use futures::StreamExt;
-use thiserror::Error;
 use tokio::{
     sync::{mpsc, oneshot},
     task::{JoinHandle, JoinSet},
@@ -22,8 +21,10 @@ pub enum BleCommand {
     Connect(DeviceId),
     ResolveByString {
         id: String,
-        respond_to: oneshot::Sender<Result<BleDevice, ServiceError>>,
+        respond_to: oneshot::Sender<Result<BleDevice, BleError>>,
     },
+    // TODO: add this later to create a simple to use api (avoid manual round trip)
+    // BleCommand::ConnectByString(String)
 }
 
 // TODO: add Connecting(id) event to let the frontend know (maybe to show a loading spinner)
@@ -32,53 +33,26 @@ pub enum BleEvent {
     DevicesUpdated(Vec<BleDevice>),
     ScanStarted,
     ScanStopped,
-    Error(ServiceError),
+    Error(BleError),
     Connected(BleDevice),
-}
-
-// TODO: maybe rename to Error so that it can be used with ble::Error (use thiserror::Error for the
-// derive)
-#[derive(Debug, Error)]
-pub enum ServiceError {
-    #[error("Ble Error: {0}")]
-    BleError(#[from] btleplug::Error),
-
-    #[error("No ble Adapter")]
-    NoAdapter,
-
-    #[error("Device not found")]
-    DeviceNotFound,
-
-    #[error("BLE service task is no longer running")]
-    ServiceClosed(#[from] tokio::sync::mpsc::error::SendError<BleCommand>),
-
-    #[error("BLE service dropped response channel before replying")]
-    ResponseDropped(#[from] tokio::sync::oneshot::error::RecvError),
-
-    #[error("BLE Connection timed out")]
-    ConnectTimeout,
 }
 
 pub struct BleService {
     pub task: JoinHandle<()>,
-    pub commands: mpsc::UnboundedSender<BleCommand>,
+    pub handle: BleHandle,
     pub events: mpsc::UnboundedReceiver<BleEvent>,
 }
 
 // TODO: maybe add a guard to connect so that connecting the same device twice (double click) gives
-// an error
-
-// NOTE: maybe also put the adapter creation into the tokio task and avoid making the method async
-// -> would require some kind of error event if the adapter creation fails (would remove the result
-// type on the method)
+// an error -> so that the frontend can ignore it or handle it properly
 impl BleService {
-    pub async fn spawn() -> Result<Self, ServiceError> {
+    pub async fn spawn() -> Result<Self, BleError> {
         let (command_tx, command_rx) = mpsc::unbounded_channel();
         let (event_tx, event_rx) = mpsc::unbounded_channel();
 
         let manager = Manager::new().await?;
         let adapters = manager.adapters().await?;
-        let adapter = adapters.into_iter().next().ok_or(ServiceError::NoAdapter)?; // use first adapter
+        let adapter = adapters.into_iter().next().ok_or(BleError::NoAdapter)?; // use first adapter
 
         let mut scanning = false;
 
@@ -90,18 +64,10 @@ impl BleService {
         // separate join set for poll (scanning) task -> pending check (at most one scan at a time)
         let mut poll_task = JoinSet::new();
 
+
         let task = tokio::spawn(async move {
             let mut interval = tokio::time::interval(Duration::from_millis(1000));
 
-            // WARN: i think the issue here is that only one command can be executed at a time.
-            // something like connect can take a while. when sending start and stop command while
-            // connecting this can lead to issues.
-            // maybe add logging to library to check when those commands are executed, currently
-            // they error in the tui
-            // It can also cause blocking the ui because if a device is connecting, and the tui
-            // calls connect again (which is blocking because of find_by_string) the ui does not
-            // update any more. The question is if this should be even solved here and maybe rather
-            // in the tui itself with a short lived handoff task
             'run: loop {
                 tokio::select! {
                     c = command_stream.next() => {
@@ -111,7 +77,7 @@ impl BleService {
                         match c {
                             BleCommand::StartScan => {
                                 let event = match adapter.start_scan(ScanFilter::default()).await {
-                                    Err(err) => BleEvent::Error(ServiceError::BleError(err)),
+                                    Err(err) => BleEvent::Error(BleError::BleError(err)),
                                     Ok(_) => {
                                         scanning = true;
                                         BleEvent::ScanStarted
@@ -123,7 +89,7 @@ impl BleService {
                             },
                             BleCommand::StopScan => {
                                 let event = match adapter.stop_scan().await {
-                                    Err(err) => BleEvent::Error(ServiceError::BleError(err)),
+                                    Err(err) => BleEvent::Error(BleError::BleError(err)),
                                     Ok(_) => {
                                         scanning = false;
                                         BleEvent::ScanStopped
@@ -143,7 +109,7 @@ impl BleService {
                                     ).await {
                                         Ok(Ok(device)) => BleEvent::Connected(device),
                                         Ok(Err(err))   => BleEvent::Error(err),
-                                        Err(_)         => BleEvent::Error(ServiceError::ConnectTimeout),
+                                        Err(_)         => BleEvent::Error(BleError::ConnectTimeout),
                                     };
 
                                     // TODO: handle error here?
@@ -151,11 +117,11 @@ impl BleService {
                                 });
                             },
                             BleCommand::ResolveByString{id, respond_to} => {
-                                let device: Result<BleDevice, ServiceError> = match Self::resolve_peripheral_by_str(&adapter, &id).await {
+                                let device: Result<BleDevice, BleError> = match Self::resolve_peripheral_by_str(&adapter, &id).await {
                                     Some(peripheral) => {
-                                        BleDevice::load_from_peripheral(&peripheral).await.map_err(ServiceError::from)
+                                        BleDevice::load_from_peripheral(&peripheral).await.map_err(BleError::from)
                                     }
-                                    None => Err(ServiceError::DeviceNotFound),
+                                    None => Err(BleError::DeviceNotFound),
                                 };
 
                                 // TODO: logging could be introduced here
@@ -165,7 +131,7 @@ impl BleService {
                     }
                     // TODO: currently this uses simple polling -> could be changed to use btle
                     // plugs event stream later
-                    _ = interval.tick(), if scanning => {
+                    _ = interval.tick(), if scanning && poll_task.is_empty() => {
                         let adapter = adapter.clone();
                         let tx = event_tx.clone();
 
@@ -175,7 +141,7 @@ impl BleService {
                                     let devices = join_all(peripherals.iter().map(BleDevice::load_from_peripheral)).await.into_iter().filter_map(|r| r.ok()).collect();
                                     BleEvent::DevicesUpdated(devices)
                                 },
-                                Err(err) => BleEvent::Error(ServiceError::BleError(err)),
+                                Err(err) => BleEvent::Error(BleError::BleError(err)),
                             };
                             // TODO: log/handle error
                             let _ = tx.send(event);
@@ -200,7 +166,7 @@ impl BleService {
 
         Ok(BleService {
             task,
-            commands: command_tx,
+            handle: BleHandle::new(command_tx),
             events: event_rx,
         })
     }
@@ -214,26 +180,10 @@ impl BleService {
         true
     }
 
-    async fn connect_device(
-        adapter: &Adapter,
-        id: &PeripheralId,
-    ) -> Result<BleDevice, ServiceError> {
+    async fn connect_device(adapter: &Adapter, id: &PeripheralId) -> Result<BleDevice, BleError> {
         let peripheral = adapter.peripheral(id).await?;
         peripheral.connect().await?;
         Ok(BleDevice::load_from_peripheral(&peripheral).await?)
-    }
-
-    pub async fn find_by_id_string(
-        &self,
-        id: impl Into<String>,
-    ) -> Result<BleDevice, ServiceError> {
-        let (tx, rx) = oneshot::channel();
-        let cmd = BleCommand::ResolveByString {
-            id: id.into(),
-            respond_to: tx,
-        };
-        self.commands.send(cmd)?;
-        rx.await?
     }
 
     async fn resolve_peripheral_by_str(adapter: &Adapter, target_id: &str) -> Option<Peripheral> {

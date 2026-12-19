@@ -1,14 +1,15 @@
-use libzwatty::ble::{BleCommand, BleEvent, BleService};
+use libzwatty::ble::{BleCommand, BleError, BleEvent, BleHandle};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use tokio::sync::mpsc::UnboundedSender;
 
 use crate::app::{App, BleDeviceWrapper};
 use crate::event::{AppEvent, Event};
 use crate::toasts::Toast;
 
-pub async fn update(app: &mut App, event: Event, ble: &BleService) {
+pub fn update(app: &mut App, event: Event, ble: &BleHandle, event_tx: &UnboundedSender<Event>) {
     match event {
         Event::Tick | Event::Mouse(_) | Event::Resize(..) => {}
-        Event::Key(key) => on_key(app, key, ble).await,
+        Event::Key(key) => on_key(app, key, ble, event_tx),
         Event::App(AppEvent::Ble(event)) => on_ble_event(event, app),
     }
 }
@@ -32,7 +33,7 @@ fn on_ble_event(event: BleEvent, app: &mut App) {
         BleEvent::Error(service_error) => {
             tracing::error!("Ble Service Error: {:?}", service_error);
             app.add_ble_service_error(service_error);
-        },
+        }
         BleEvent::Connected(device) => {
             app.toasts.push(Toast::new_info(format!(
                 "Connected to device: {}",
@@ -42,7 +43,7 @@ fn on_ble_event(event: BleEvent, app: &mut App) {
     }
 }
 
-async fn on_key(app: &mut App, key: KeyEvent, ble: &BleService) {
+fn on_key(app: &mut App, key: KeyEvent, ble: &BleHandle, event_tx: &UnboundedSender<Event>) {
     match key.code {
         KeyCode::Esc | KeyCode::Char('q') => app.exit(),
         KeyCode::Down => app.device_list_state.select_next(),
@@ -51,14 +52,14 @@ async fn on_key(app: &mut App, key: KeyEvent, ble: &BleService) {
         KeyCode::Char('s') => {
             if app.scan_enabled {
                 tracing::debug!("Sending stop scan command");
-                if ble.commands.send(BleCommand::StopScan).is_err() {
+                if ble.send(BleCommand::StopScan).is_err() {
                     tracing::error!("Error sending Stop Scan command");
                     app.toasts
                         .push(Toast::new_err("Error sending Stop Scan command"))
                 };
             } else {
                 tracing::debug!("Sending start scan command");
-                if ble.commands.send(BleCommand::StartScan).is_err() {
+                if ble.send(BleCommand::StartScan).is_err() {
                     tracing::error!("Error sending Start Scan command");
                     app.toasts
                         .push(Toast::new_err("Error sending Start Scan command"))
@@ -66,26 +67,26 @@ async fn on_key(app: &mut App, key: KeyEvent, ble: &BleService) {
             }
         }
         KeyCode::Enter => {
-            let Some(selected_id) = app.get_selected_id() else {
+            let Some(selected_id) = app.get_selected_id().map(str::to_owned) else {
                 return;
             };
+            let ble = ble.clone();
+            let event_tx = event_tx.clone();
 
-            // TODO: to improve this later and remove the extra round trip, the tui (or the library)
-            // could keep an id registry which allows it to map the String ids back to
-            // DeviceId(PeripheralId) -> they cannot be constructed directly
-            let Ok(device) = ble.find_by_id_string(selected_id).await else {
-                // TODO: show error message to user
-                tracing::error!("Unable to find the device");
-                app.toasts.push(Toast::new_err("Unable to find the device"));
-                return;
-            };
+            tokio::spawn(async move {
+                let result: Result<(), BleError> = async {
+                    // TODO: to improve this later and remove the extra round trip, the tui (or the library)
+                    let device = ble.find_by_id_string(selected_id).await?;
+                    ble.send(BleCommand::Connect(device.id))?;
+                    Ok(())
+                }
+                .await;
 
-            if ble.commands.send(BleCommand::Connect(device.id)).is_err() {
-                // TODO: show error message to user
-                tracing::error!("Unable to send Connect Command");
-                app.toasts
-                    .push(Toast::new_err("Unable to send Connect Command"));
-            }
+                if let Err(err) = result {
+                    // TODO: add proper logging here
+                    let _ = event_tx.send(Event::App(AppEvent::Ble(BleEvent::Error(err))));
+                }
+            });
         }
         KeyCode::Char('c' | 'C') if key.modifiers == KeyModifiers::CONTROL => app.exit(),
         _ => {}

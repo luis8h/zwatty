@@ -56,7 +56,7 @@ impl App {
             .map(|d| d.id.as_str())
     }
 
-    pub fn add_ble_service_error(&mut self, err: ble::ServiceError) {
+    pub fn add_ble_service_error(&mut self, err: ble::BleError) {
         self.toasts
             .push(Toast::new_err(format!("Ble Service Error: {:?}", err)));
     }
