@@ -1,4 +1,4 @@
-use crate::ble::{DeviceId, session::{Error, SessionId}};
+use crate::ble::{ConnectedDevice, DeviceId, session::{Error, SessionId}};
 
 pub enum SessionCmd {
     Disconnect,
@@ -17,7 +17,7 @@ pub enum SessionEvent {
         reason: CloseReason,
     },
     SessionReady {
-        device_id: DeviceId,
         session_id: SessionId,
+        device: ConnectedDevice,
     },
 }

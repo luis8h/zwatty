@@ -1,4 +1,5 @@
-use libzwatty::ble::{BleCommand, BleError, BleEvent, BleHandle};
+use libzwatty::ble::{BleCommand, BleError, BleHandle};
+use libzwatty::ble;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -14,9 +15,9 @@ pub fn update(app: &mut App, event: Event, ble: &BleHandle, event_tx: &Unbounded
     }
 }
 
-fn on_ble_event(event: BleEvent, app: &mut App) {
+fn on_ble_event(event: ble::Event, app: &mut App) {
     match event {
-        BleEvent::DevicesUpdated(ble_devices) => {
+        ble::Event::DevicesUpdated(ble_devices) => {
             let selected_id = app.get_selected_id();
 
             let mut devices: Vec<BleDeviceWrapper> =
@@ -28,13 +29,13 @@ fn on_ble_event(event: BleEvent, app: &mut App) {
 
             app.device_list_state.select(next_index);
         }
-        BleEvent::ScanStarted => app.scan_enabled = true,
-        BleEvent::ScanStopped => app.scan_enabled = false,
-        BleEvent::Error(service_error) => {
+        ble::Event::ScanStarted => app.scan_enabled = true,
+        ble::Event::ScanStopped => app.scan_enabled = false,
+        ble::Event::Error(service_error) => {
             tracing::error!("Ble Service Error: {:?}", service_error);
             app.add_ble_service_error(service_error);
         }
-        BleEvent::Connected(device) => {
+        ble::Event::DeviceConnected(device_id) => {
             app.toasts.push(Toast::new_info(format!(
                 "Connected to device: {}",
                 device.name.unwrap_or("<unknown>".into())
@@ -84,7 +85,7 @@ fn on_key(app: &mut App, key: KeyEvent, ble: &BleHandle, event_tx: &UnboundedSen
 
                 if let Err(err) = result {
                     // TODO: add proper logging here
-                    let _ = event_tx.send(Event::App(AppEvent::Ble(BleEvent::Error(err))));
+                    let _ = event_tx.send(Event::App(AppEvent::Ble(ble::Event::Error(err))));
                 }
             });
         }

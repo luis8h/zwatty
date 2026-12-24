@@ -8,14 +8,14 @@ use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::{sync::mpsc, task::JoinSet};
 
 use crate::ble::session::{SessionEvent, SessionHandle, SessionIdGen};
-use crate::ble::{BleCommand, BleError, BleEvent, cfg::POLL_INTERVALL};
+use crate::ble::{BleCommand, BleError, Event, cfg::POLL_INTERVALL};
 use crate::ble::{DeviceId, DiscoveredDevice};
 
 pub const SESSION_EVENT_BUFFER_SIZE: usize = 128;
 
 pub struct BleActor {
     adapter: Adapter,
-    event_tx: mpsc::UnboundedSender<BleEvent>,
+    event_tx: mpsc::UnboundedSender<Event>,
     scanning: bool,
     tasks: JoinSet<()>,
     poll_task: JoinSet<()>,
@@ -30,7 +30,7 @@ pub struct BleActor {
 // TODO: maybe add a guard to connect so that connecting the same device twice (double click) gives
 // an error -> so that the frontend can ignore it or handle it properly
 impl BleActor {
-    pub fn new(adapter: Adapter, event_tx: mpsc::UnboundedSender<BleEvent>) -> Self {
+    pub fn new(adapter: Adapter, event_tx: mpsc::UnboundedSender<Event>) -> Self {
         let (session_tx, session_rx) = mpsc::channel(SESSION_EVENT_BUFFER_SIZE);
 
         Self {
@@ -96,9 +96,9 @@ impl BleActor {
                     .into_iter()
                     .filter_map(|r| r.ok())
                     .collect();
-                    BleEvent::DevicesUpdated(devices)
+                    Event::DevicesUpdated(devices)
                 }
-                Err(err) => BleEvent::Error(BleError::BleError(err)),
+                Err(err) => Event::Error(BleError::BleError(err)),
             };
             // TODO: log/handle error
             let _ = tx.send(event);
@@ -107,12 +107,19 @@ impl BleActor {
 
     fn handle_session_event(&mut self, event: SessionEvent) {
         match event {
-            SessionEvent::SessionClosed { device_id, reason: _ } => {
+            SessionEvent::SessionClosed {
+                device_id,
+                reason: _,
+            } => {
                 // TODO: maybe additional handling here (e.g. send reason to ext event)
                 self.sessions.remove(&device_id);
-            },
-            SessionEvent::SessionReady { device_id, session_id } => {
-                // WARN: forward message to external channel
+            }
+            SessionEvent::SessionReady {
+                device_id,
+                session_id: _,
+            } => {
+                // TODO: handle error
+                let _ = self.event_tx.send(Event::DeviceConnected(device_id));
             }
         }
     }
@@ -177,7 +184,7 @@ impl BleActor {
         }
     }
 
-    fn send_event(&self, event: BleEvent) -> bool {
+    fn send_event(&self, event: Event) -> bool {
         if self.event_tx.send(event).is_err() {
             // TODO: add logging
             // tracing::debug!("BleEvent receiver dropped; stopping BLE command loop");
@@ -197,12 +204,12 @@ impl BleActor {
             Ok(()) => {
                 self.scanning = enable;
                 if enable {
-                    BleEvent::ScanStarted
+                    Event::ScanStarted
                 } else {
-                    BleEvent::ScanStopped
+                    Event::ScanStopped
                 }
             }
-            Err(err) => BleEvent::Error(BleError::BleError(err)),
+            Err(err) => Event::Error(BleError::BleError(err)),
         };
 
         self.send_event(event)

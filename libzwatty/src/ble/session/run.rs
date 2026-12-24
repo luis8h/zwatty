@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use btleplug::{
     api::{Central as _, Peripheral as _},
     platform::{Adapter, Peripheral},
@@ -7,8 +9,7 @@ use tokio_stream::StreamExt as _;
 use tokio_util::sync::CancellationToken;
 
 use crate::ble::{
-    DeviceId,
-    session::{CloseReason, Error, SessionCmd, SessionEvent, SessionId},
+    ConnectedDevice, DeviceId, session::{CloseReason, Error, SessionCmd, SessionEvent, SessionId},
 };
 
 pub async fn run_session(
@@ -26,15 +27,31 @@ pub async fn run_session(
             Err(err) => return CloseReason::Error(Error::Ble(err)),
         };
 
+        if let Err(err) = peripheral.discover_services().await {
+            return CloseReason::Error(Error::Ble(err));
+        }
+
+        let properties = match peripheral.properties().await {
+            Ok(properties) => properties,
+            Err(err) => return CloseReason::Error(Error::Ble(err)),
+        };
+
         let mut notifications = match peripheral.notifications().await {
             Ok(notifications) => notifications,
             Err(err) => return CloseReason::Error(Error::Ble(err)),
         };
 
+        // TODO: log error
         let _ = session_tx.send(SessionEvent::SessionReady {
-            device_id: device_id.clone(),
             session_id,
-        });
+            device: ConnectedDevice {
+                id: device_id.clone(),
+                name: properties.and_then(|p| p.local_name),
+                // WARN: implement those sets
+                available_streams: HashSet::new(),
+                characteristics: HashSet::new(),
+            },
+        }).await;
 
         loop {
             tokio::select! {

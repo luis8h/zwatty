@@ -1,13 +1,13 @@
-use crate::ble::{BleError, DiscoveredDevice};
+use crate::ble::{BleError, DeviceId, DiscoveredDevice};
 
 
 // TODO: add Connecting(id) event to let the frontend know (maybe to show a loading spinner)
 #[derive(Debug)]
-pub enum BleEvent {
+pub enum Event {
     DevicesUpdated(Vec<DiscoveredDevice>),
     ScanStarted,
     ScanStopped,
     Error(BleError),
-    Connected(DiscoveredDevice),
+    DeviceConnected(DeviceId)
 }
 
