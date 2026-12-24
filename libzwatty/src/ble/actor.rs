@@ -1,14 +1,17 @@
-use std::time::Duration;
+use std::collections::HashMap;
 
 use btleplug::api::{Central, Peripheral as _};
-use btleplug::platform::{Peripheral, PeripheralId};
+use btleplug::platform::Peripheral;
 use btleplug::{api::ScanFilter, platform::Adapter};
 use futures::future::join_all;
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::{sync::mpsc, task::JoinSet};
 
-use crate::ble::BleDevice;
+use crate::ble::session::{SessionEvent, SessionHandle, SessionIdGen};
 use crate::ble::{BleCommand, BleError, BleEvent, cfg::POLL_INTERVALL};
+use crate::ble::{DeviceId, DiscoveredDevice};
+
+pub const SESSION_EVENT_BUFFER_SIZE: usize = 128;
 
 pub struct BleActor {
     adapter: Adapter,
@@ -16,6 +19,10 @@ pub struct BleActor {
     scanning: bool,
     tasks: JoinSet<()>,
     poll_task: JoinSet<()>,
+    sessions: HashMap<DeviceId, SessionHandle>,
+    session_id_gen: SessionIdGen,
+    session_tx: mpsc::Sender<SessionEvent>,
+    session_rx: mpsc::Receiver<SessionEvent>,
 }
 
 // TODO: maybe put other async methods like resolve by string into tasks too so that it does not block
@@ -24,12 +31,18 @@ pub struct BleActor {
 // an error -> so that the frontend can ignore it or handle it properly
 impl BleActor {
     pub fn new(adapter: Adapter, event_tx: mpsc::UnboundedSender<BleEvent>) -> Self {
+        let (session_tx, session_rx) = mpsc::channel(SESSION_EVENT_BUFFER_SIZE);
+
         Self {
             adapter,
             event_tx,
             scanning: false,
             tasks: JoinSet::new(),
             poll_task: JoinSet::new(),
+            sessions: HashMap::new(),
+            session_id_gen: SessionIdGen::default(),
+            session_tx,
+            session_rx,
         }
     }
 
@@ -43,6 +56,9 @@ impl BleActor {
                     if !self.handle_command(c).await {
                         break
                     }
+                }
+                Some(se) = self.session_rx.recv() => {
+                    self.handle_session_event(se);
                 }
                 // TODO: currently this uses simple polling -> could be changed to use btleplugs event stream later
                 _ = interval.tick(), if self.scanning && self.poll_task.is_empty() => {
@@ -71,11 +87,15 @@ impl BleActor {
         self.poll_task.spawn(async move {
             let event = match adapter.peripherals().await {
                 Ok(peripherals) => {
-                    let devices = join_all(peripherals.iter().map(BleDevice::load_from_peripheral))
-                        .await
-                        .into_iter()
-                        .filter_map(|r| r.ok())
-                        .collect();
+                    let devices = join_all(
+                        peripherals
+                            .iter()
+                            .map(DiscoveredDevice::load_from_peripheral),
+                    )
+                    .await
+                    .into_iter()
+                    .filter_map(|r| r.ok())
+                    .collect();
                     BleEvent::DevicesUpdated(devices)
                 }
                 Err(err) => BleEvent::Error(BleError::BleError(err)),
@@ -85,35 +105,65 @@ impl BleActor {
         });
     }
 
+    fn handle_session_event(&mut self, event: SessionEvent) {
+        match event {
+            SessionEvent::SessionClosed { device_id, reason: _ } => {
+                // TODO: maybe additional handling here (e.g. send reason to ext event)
+                self.sessions.remove(&device_id);
+            },
+            SessionEvent::SessionReady { device_id, session_id } => {
+                // WARN: forward message to external channel
+            }
+        }
+    }
+
     async fn handle_command(&mut self, command: BleCommand) -> bool {
         match command {
             BleCommand::StartScan => self.set_scanning(true).await,
             BleCommand::StopScan => self.set_scanning(false).await,
             BleCommand::Connect(id) => {
-                let adapter = self.adapter.clone();
-                let tx = self.event_tx.clone();
-                self.tasks.spawn(async move {
-                    let event = match tokio::time::timeout(
-                        Duration::from_secs(15),
-                        Self::connect_device(&adapter, id.as_ref()),
-                    )
-                    .await
-                    {
-                        Ok(Ok(device)) => BleEvent::Connected(device),
-                        Ok(Err(err)) => BleEvent::Error(err),
-                        Err(_) => BleEvent::Error(BleError::ConnectTimeout),
-                    };
+                // only one session per device allowed
+                if self.sessions.contains_key(&id) {
+                    return true;
+                }
 
-                    // TODO: handle error here?
-                    let _ = tx.send(event);
-                });
+                let handle = SessionHandle::spawn(
+                    id.clone(),
+                    self.session_id_gen.next_id(),
+                    self.session_tx.clone(),
+                    self.adapter.clone(),
+                );
+                self.sessions.insert(id, handle);
+
+                // TODO: emit event with new list of connected devices so that the ui can hide the
+                // connected devices from the scanners list somehow
 
                 true
+
+                // let adapter = self.adapter.clone();
+                // let tx = self.event_tx.clone();
+                // self.tasks.spawn(async move {
+                //     let event = match tokio::time::timeout(
+                //         Duration::from_secs(15),
+                //         Self::connect_device(&adapter, id.as_ref()),
+                //     )
+                //     .await
+                //     {
+                //         Ok(Ok(device)) => BleEvent::Connected(device),
+                //         Ok(Err(err)) => BleEvent::Error(err),
+                //         Err(_) => BleEvent::Error(BleError::ConnectTimeout),
+                //     };
+                //
+                //     // TODO: handle error here?
+                //     let _ = tx.send(event);
+                // });
+                //
+                // true
             }
             BleCommand::ResolveByString { id, respond_to } => {
-                let device: Result<BleDevice, BleError> =
+                let device: Result<DiscoveredDevice, BleError> =
                     match Self::resolve_peripheral_by_str(&self.adapter, &id).await {
-                        Some(peripheral) => BleDevice::load_from_peripheral(&peripheral)
+                        Some(peripheral) => DiscoveredDevice::load_from_peripheral(&peripheral)
                             .await
                             .map_err(BleError::from),
                         None => Err(BleError::DeviceNotFound),
@@ -156,12 +206,6 @@ impl BleActor {
         };
 
         self.send_event(event)
-    }
-
-    async fn connect_device(adapter: &Adapter, id: &PeripheralId) -> Result<BleDevice, BleError> {
-        let peripheral = adapter.peripheral(id).await?;
-        peripheral.connect().await?;
-        Ok(BleDevice::load_from_peripheral(&peripheral).await?)
     }
 
     async fn resolve_peripheral_by_str(adapter: &Adapter, target_id: &str) -> Option<Peripheral> {

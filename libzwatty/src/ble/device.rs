@@ -30,14 +30,13 @@ impl AsRef<PeripheralId> for DeviceId {
 }
 
 #[derive(Debug)]
-pub struct BleDevice {
+pub struct DiscoveredDevice {
     pub id: DeviceId,
     pub name: Option<String>,
     pub is_supported: bool,
-    pub is_connected: bool,
 }
 
-impl BleDevice {
+impl DiscoveredDevice {
     pub async fn load_from_peripheral(value: &Peripheral) -> Result<Self, btleplug::Error> {
         let props = value.properties().await?;
         let supports_ftms = props
@@ -49,7 +48,6 @@ impl BleDevice {
             id: value.id().into(),
             name: props.and_then(|p| p.local_name),
             is_supported: supports_ftms,
-            is_connected: value.is_connected().await?,
         })
     }
 }

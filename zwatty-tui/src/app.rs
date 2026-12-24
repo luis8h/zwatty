@@ -1,4 +1,4 @@
-use libzwatty::ble::{self, BleDevice};
+use libzwatty::ble::{self, DiscoveredDevice};
 use ratatui::widgets::ListState;
 
 use crate::toasts::{Toast, ToastStack};
@@ -8,21 +8,15 @@ pub struct BleDeviceWrapper {
     pub name: String,
     pub id: String,
     pub is_supported: bool,
-    pub is_connected: bool,
 }
 
-impl From<BleDevice> for BleDeviceWrapper {
-    fn from(value: BleDevice) -> Self {
-        let mut name_str = value.name.unwrap_or("<unknown name>".into());
-        if value.is_connected {
-            name_str = format!("{} ✓", name_str)
-        }
-
+impl From<DiscoveredDevice> for BleDeviceWrapper {
+    fn from(value: DiscoveredDevice) -> Self {
+        let name_str = value.name.unwrap_or("<unknown name>".into());
         Self {
             name: name_str,
             id: value.id.into(),
             is_supported: value.is_supported,
-            is_connected: value.is_connected,
         }
     }
 }

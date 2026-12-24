@@ -22,7 +22,7 @@ pub fn render(app: &mut App, frame: &mut Frame) {
         .iter()
         .filter(|d| !app.filter_enabled || d.is_supported)
         .map(|d| {
-            let color = if d.is_connected {
+            let color = if d.is_supported {
                 Color::Cyan
             } else {
                 Color::White

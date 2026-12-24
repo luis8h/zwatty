@@ -1,10 +1,10 @@
 use crate::ble::BleError;
+use crate::ble::DiscoveredDevice;
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::sync::mpsc::error::SendError;
 use tokio::sync::oneshot;
 
 use super::BleCommand;
-use super::BleDevice;
 
 #[derive(Clone)]
 pub struct BleHandle {
@@ -22,7 +22,7 @@ impl BleHandle {
         self.commands.send(command)
     }
 
-    pub async fn find_by_id_string(&self, id: impl Into<String>) -> Result<BleDevice, BleError> {
+    pub async fn find_by_id_string(&self, id: impl Into<String>) -> Result<DiscoveredDevice, BleError> {
         let (tx, rx) = oneshot::channel();
         let cmd = BleCommand::ResolveByString {
             id: id.into(),

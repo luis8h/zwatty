@@ -1,6 +1,6 @@
 use tokio::sync::oneshot;
 
-use crate::ble::{BleDevice, BleError, DeviceId};
+use crate::ble::{BleError, DeviceId, DiscoveredDevice};
 
 pub enum BleCommand {
     StartScan,
@@ -8,7 +8,7 @@ pub enum BleCommand {
     Connect(DeviceId),
     ResolveByString {
         id: String,
-        respond_to: oneshot::Sender<Result<BleDevice, BleError>>,
+        respond_to: oneshot::Sender<Result<DiscoveredDevice, BleError>>,
     },
     // TODO: add this later to create a simple to use api (avoid manual round trip)
     // BleCommand::ConnectByString(String)

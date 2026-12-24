@@ -5,6 +5,7 @@ pub mod handle;
 pub mod error;
 pub mod event;
 pub mod command;
+pub mod session;
 mod cfg;
 mod actor;
 
