@@ -4,6 +4,7 @@ mod handle;
 mod id;
 mod messages;
 mod run;
+mod ftms;
 pub mod streams;
 
 pub use error::*;

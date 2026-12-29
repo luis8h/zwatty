@@ -7,8 +7,7 @@ use tokio_stream::StreamExt as _;
 use tokio_util::sync::CancellationToken;
 
 use crate::ble::{
-    DeviceId, DeviceSnapshot,
-    session::{CloseReason, Error, SessionCmd, SessionEvent, SessionId},
+    DeviceId, DeviceSnapshot, session::{CloseReason, Error, SessionCmd, SessionEvent, SessionId, ftms::discover_streams},
 };
 
 pub async fn run_session(
@@ -43,7 +42,7 @@ pub async fn run_session(
         let mut snapshot = DeviceSnapshot {
             id: device_id.clone(),
             name: properties.and_then(|p| p.local_name),
-            streams: Vec::new(),
+            streams: discover_streams(&peripheral).await,
         };
 
         // TODO: log error
