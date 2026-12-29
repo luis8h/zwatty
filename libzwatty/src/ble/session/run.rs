@@ -25,6 +25,10 @@ pub async fn run_session(
             Err(err) => return CloseReason::Error(Error::Ble(err)),
         };
 
+        if let Err(err) = peripheral.connect().await {
+            return CloseReason::Error(Error::Ble(err));
+        }
+
         if let Err(err) = peripheral.discover_services().await {
             return CloseReason::Error(Error::Ble(err));
         }
@@ -39,7 +43,7 @@ pub async fn run_session(
             Err(err) => return CloseReason::Error(Error::Ble(err)),
         };
 
-        let mut snapshot = DeviceSnapshot {
+        let snapshot = DeviceSnapshot {
             id: device_id.clone(),
             name: properties.and_then(|p| p.local_name),
             streams: discover_streams(&peripheral).await,

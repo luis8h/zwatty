@@ -5,13 +5,19 @@ use btleplug::platform::Peripheral;
 use btleplug::{api::ScanFilter, platform::Adapter};
 use futures::future::join_all;
 use tokio::sync::mpsc::UnboundedReceiver;
+use tokio::sync::oneshot;
 use tokio::{sync::mpsc, task::JoinSet};
 
-use crate::ble::session::{SessionEvent, SessionHandle, SessionIdGen};
+use crate::ble::session::{self, SessionEvent, SessionHandle, SessionIdGen};
 use crate::ble::{BleCommand, BleError, Event, cfg::POLL_INTERVALL};
-use crate::ble::{DeviceId, DiscoveredDevice};
+use crate::ble::{ConnectedSession, DeviceId, DiscoveredDevice};
 
 pub const SESSION_EVENT_BUFFER_SIZE: usize = 128;
+
+pub struct SessionEntry {
+    handle: SessionHandle,
+    connect_reply: Option<oneshot::Sender<Result<ConnectedSession, session::Error>>>,
+}
 
 pub struct BleActor {
     adapter: Adapter,
@@ -19,7 +25,7 @@ pub struct BleActor {
     scanning: bool,
     tasks: JoinSet<()>,
     poll_task: JoinSet<()>,
-    sessions: HashMap<DeviceId, SessionHandle>,
+    sessions: HashMap<DeviceId, SessionEntry>,
     session_id_gen: SessionIdGen,
     session_tx: mpsc::Sender<SessionEvent>,
     session_rx: mpsc::Receiver<SessionEvent>,
@@ -125,17 +131,24 @@ impl BleActor {
                 device,
                 session_id: _,
             } => {
-                let Some(handle) = self.sessions.get(&device.id) else {
+                let Some(entry) = self.sessions.get_mut(&device.id) else {
                     // TODO: log error (should never happen) -> only with very
                     // fast disconnect maybe?
                     return;
                 };
 
-                // TODO: handle error
-                let _ = self.event_tx.send(Event::DeviceConnected {
-                    device,
-                    handle: handle.device.clone(),
-                });
+                match entry.connect_reply.take() {
+                    Some(tx) => {
+                        // TODO: add logging for error
+                        let _ = tx.send(Ok(ConnectedSession {
+                            handle: entry.handle.device.clone(),
+                            snapshot: device,
+                        }));
+                    }
+                    None => {
+                        todo!();
+                    }
+                }
             }
         }
     }
@@ -144,7 +157,7 @@ impl BleActor {
         match command {
             BleCommand::StartScan => self.set_scanning(true).await,
             BleCommand::StopScan => self.set_scanning(false).await,
-            BleCommand::Connect(id) => {
+            BleCommand::Connect { id, respond_to } => {
                 // only one session per device allowed
                 if self.sessions.contains_key(&id) {
                     return true;
@@ -156,32 +169,15 @@ impl BleActor {
                     self.session_tx.clone(),
                     self.adapter.clone(),
                 );
-                self.sessions.insert(id, handle);
-
-                // TODO: emit event with new list of connected devices so that the ui can hide the
-                // connected devices from the scanners list somehow
+                self.sessions.insert(
+                    id.clone(),
+                    SessionEntry {
+                        handle,
+                        connect_reply: Some(respond_to),
+                    },
+                );
 
                 true
-
-                // let adapter = self.adapter.clone();
-                // let tx = self.event_tx.clone();
-                // self.tasks.spawn(async move {
-                //     let event = match tokio::time::timeout(
-                //         Duration::from_secs(15),
-                //         Self::connect_device(&adapter, id.as_ref()),
-                //     )
-                //     .await
-                //     {
-                //         Ok(Ok(device)) => BleEvent::Connected(device),
-                //         Ok(Err(err)) => BleEvent::Error(err),
-                //         Err(_) => BleEvent::Error(BleError::ConnectTimeout),
-                //     };
-                //
-                //     // TODO: handle error here?
-                //     let _ = tx.send(event);
-                // });
-                //
-                // true
             }
             BleCommand::ResolveByString { id, respond_to } => {
                 let device: Result<DiscoveredDevice, BleError> =
