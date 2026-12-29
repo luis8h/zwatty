@@ -1,7 +1,10 @@
-use crate::ble::{ConnectedDevice, DeviceId, session::{Error, SessionId}};
+use tokio::sync::oneshot;
+
+use crate::ble::{DeviceSnapshot, DeviceId, session::{Error, SessionId}};
 
 pub enum SessionCmd {
     Disconnect,
+    Snapshot(oneshot::Sender<DeviceSnapshot>),
 }
 
 pub enum CloseReason {
@@ -18,6 +21,6 @@ pub enum SessionEvent {
     },
     SessionReady {
         session_id: SessionId,
-        device: ConnectedDevice,
+        device: DeviceSnapshot,
     },
 }

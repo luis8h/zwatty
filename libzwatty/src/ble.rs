@@ -6,6 +6,7 @@ pub mod error;
 pub mod event;
 pub mod command;
 pub mod session;
+pub mod device_handle;
 mod cfg;
 mod actor;
 
@@ -15,3 +16,4 @@ pub use handle::*;
 pub use error::*;
 pub use event::*;
 pub use command::*;
+pub use device_handle::*;

@@ -3,8 +3,7 @@ use tokio::{sync::mpsc, task};
 use tokio_util::sync::CancellationToken;
 
 use crate::ble::{
-    DeviceId,
-    session::{
+    DeviceHandle, DeviceId, session::{
         SessionCmd, SessionEvent, SessionId, cfg::SESSION_CMD_BUFFER_SIZE, run::run_session,
     },
 };
@@ -13,6 +12,7 @@ pub struct SessionHandle {
     pub session_id: SessionId,
     pub cancel: CancellationToken,
     pub cmd_tx: mpsc::Sender<SessionCmd>,
+    pub device: DeviceHandle,
 }
 
 impl SessionHandle {
@@ -28,7 +28,8 @@ impl SessionHandle {
         let handle = Self {
             session_id,
             cancel: cancel.clone(),
-            cmd_tx,
+            cmd_tx: cmd_tx.clone(),
+            device: DeviceHandle::new(cmd_tx),
         };
 
         // spawn in separate task because connect can take some tame, but the handle

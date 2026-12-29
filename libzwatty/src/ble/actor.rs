@@ -25,6 +25,13 @@ pub struct BleActor {
     session_rx: mpsc::Receiver<SessionEvent>,
 }
 
+// TODO: API REDESIGN: dont make the frontend send commands, but rather let it call commands
+// (similar to find by string). But internally map to commands. (see pi chat) -> still keep events
+// channel public (only remove commands)
+// -> might need switch to CmdResponse and Event (Events should be pure without command responses)
+// -> or this might even not be needed because the response of the channel can just be the value
+// directly (like in the device_handle)
+
 // TODO: maybe put other async methods like resolve by string into tasks too so that it does not block
 //
 // TODO: maybe add a guard to connect so that connecting the same device twice (double click) gives
@@ -115,11 +122,20 @@ impl BleActor {
                 self.sessions.remove(&device_id);
             }
             SessionEvent::SessionReady {
-                device_id,
+                device,
                 session_id: _,
             } => {
+                let Some(handle) = self.sessions.get(&device.id) else {
+                    // TODO: log error (should never happen) -> only with very
+                    // fast disconnect maybe?
+                    return;
+                };
+
                 // TODO: handle error
-                let _ = self.event_tx.send(Event::DeviceConnected(device_id));
+                let _ = self.event_tx.send(Event::DeviceConnected {
+                    device,
+                    handle: handle.device.clone(),
+                });
             }
         }
     }

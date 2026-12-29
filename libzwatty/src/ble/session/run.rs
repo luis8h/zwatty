@@ -1,5 +1,3 @@
-use std::collections::HashSet;
-
 use btleplug::{
     api::{Central as _, Peripheral as _},
     platform::{Adapter, Peripheral},
@@ -9,7 +7,8 @@ use tokio_stream::StreamExt as _;
 use tokio_util::sync::CancellationToken;
 
 use crate::ble::{
-    ConnectedDevice, DeviceId, session::{CloseReason, Error, SessionCmd, SessionEvent, SessionId},
+    DeviceId, DeviceSnapshot,
+    session::{CloseReason, Error, SessionCmd, SessionEvent, SessionId},
 };
 
 pub async fn run_session(
@@ -41,17 +40,19 @@ pub async fn run_session(
             Err(err) => return CloseReason::Error(Error::Ble(err)),
         };
 
+        let mut snapshot = DeviceSnapshot {
+            id: device_id.clone(),
+            name: properties.and_then(|p| p.local_name),
+            streams: Vec::new(),
+        };
+
         // TODO: log error
-        let _ = session_tx.send(SessionEvent::SessionReady {
-            session_id,
-            device: ConnectedDevice {
-                id: device_id.clone(),
-                name: properties.and_then(|p| p.local_name),
-                // WARN: implement those sets
-                available_streams: HashSet::new(),
-                characteristics: HashSet::new(),
-            },
-        }).await;
+        let _ = session_tx
+            .send(SessionEvent::SessionReady {
+                session_id,
+                device: snapshot.clone(),
+            })
+            .await;
 
         loop {
             tokio::select! {
@@ -66,11 +67,15 @@ pub async fn run_session(
                             // TODO: log error
                             let _ = peripheral.disconnect().await;
                             return CloseReason::ReceivedCloseCmd;
+                        },
+                        SessionCmd::Snapshot(tx) => {
+                            // TODO: log error
+                            let _ = tx.send(snapshot.clone());
                         }
                     }
                 }
                 Some(nf) = notifications.next() => {
-                    tracing::debug!("received notification: {:?}", nf)
+                    tracing::debug!("received notification: {:?}", nf);
                 }
             }
         }
@@ -78,6 +83,7 @@ pub async fn run_session(
     .await;
 
     // TODO: handle error (at least log)
+    // maybe send last event to frontend
     let _ = session_tx
         .send(SessionEvent::SessionClosed { device_id, reason })
         .await;

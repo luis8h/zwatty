@@ -1,9 +1,8 @@
-use std::collections::HashSet;
+use crate::ble::session::StreamDescriptor;
 
 use super::cfg::FTMS_UUID;
 use btleplug::api::Peripheral as _;
 use btleplug::platform::{Peripheral, PeripheralId};
-use uuid::Uuid;
 
 #[derive(Debug, PartialEq, Eq, Clone, Hash)]
 pub struct DeviceId(pub(crate) PeripheralId);
@@ -55,17 +54,9 @@ impl DiscoveredDevice {
     }
 }
 
-// TODO: these variants are zwattys supported streams, but there should also be the possibility to
-// use unsupported (custom) data streams
-pub enum StreamKind {
-    HeartRate,
-    Power,
-    Cadence,
-}
-
-pub struct ConnectedDevice {
+#[derive(Debug, Clone)]
+pub struct DeviceSnapshot {
     pub id: DeviceId,
     pub name: Option<String>,
-    pub available_streams: HashSet<StreamKind>,
-    pub characteristics: HashSet<Uuid>,
+    pub streams: Vec<StreamDescriptor>,
 }
