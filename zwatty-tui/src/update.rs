@@ -1,4 +1,4 @@
-use libzwatty::ble::{BleCommand, Error, BleHandle};
+use libzwatty::ble::{BleCommand, Error, RuntimeHandle};
 use libzwatty::ble;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use tokio::sync::mpsc::UnboundedSender;
@@ -7,7 +7,7 @@ use crate::app::{App, BleDeviceWrapper};
 use crate::event::{AppEvent, Event};
 use crate::toasts::Toast;
 
-pub fn update(app: &mut App, event: Event, ble: &BleHandle, event_tx: &UnboundedSender<Event>) {
+pub fn update(app: &mut App, event: Event, ble: &RuntimeHandle, event_tx: &UnboundedSender<Event>) {
     match event {
         Event::Tick | Event::Mouse(_) | Event::Resize(..) => {}
         Event::Key(key) => on_key(app, key, ble, event_tx),
@@ -44,7 +44,7 @@ fn on_ble_event(event: ble::Event, app: &mut App) {
     }
 }
 
-fn on_key(app: &mut App, key: KeyEvent, ble: &BleHandle, event_tx: &UnboundedSender<Event>) {
+fn on_key(app: &mut App, key: KeyEvent, ble: &RuntimeHandle, event_tx: &UnboundedSender<Event>) {
     match key.code {
         KeyCode::Esc | KeyCode::Char('q') => app.exit(),
         KeyCode::Down => app.device_list_state.select_next(),

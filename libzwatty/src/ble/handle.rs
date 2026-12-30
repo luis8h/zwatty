@@ -10,11 +10,11 @@ use tokio::sync::oneshot;
 use super::BleCommand;
 
 #[derive(Clone)]
-pub struct BleHandle {
+pub struct RuntimeHandle {
     cmd_tx: UnboundedSender<BleCommand>,
 }
 
-impl BleHandle {
+impl RuntimeHandle {
     pub fn new(command_tx: UnboundedSender<BleCommand>) -> Self {
         Self { cmd_tx: command_tx }
     }
@@ -35,12 +35,13 @@ impl BleHandle {
         rx.await.map_err(|_| Error::ResponseDropped)?
     }
 
-    pub fn start_scan(&self) -> Result<(), Error> {
+    pub async fn start_scan(&self) -> Result<(), Error> {
+        let (tx, rx) = oneshot::channel();
         self.cmd_tx
-            .send(BleCommand::StartScan)
-            .map_err(|_| Error::RuntimeUnavailable)
+            .send(BleCommand::StartScan(tx))
+            .map_err(|_| Error::RuntimeUnavailable)?;
 
-        // TODO: maybe avait result here
+        rx.await.map_err(|_| Error::ResponseDropped)?
     }
 
     pub async fn connect(&self, id: DeviceId) -> BleResult<ConnectedSession> {
@@ -51,11 +52,11 @@ impl BleHandle {
         rx.await.map_err(|_| Error::ResponseDropped)?
     }
 
-    pub fn stop_scan(&self) -> Result<(), Error> {
+    pub async fn stop_scan(&self) -> Result<(), Error> {
+        let (tx, rx) = oneshot::channel();
         self.cmd_tx
-            .send(BleCommand::StopScan)
-            .map_err(|_| Error::RuntimeUnavailable)
-
-        // TODO: maybe await result here
+            .send(BleCommand::StopScan(tx))
+            .map_err(|_| Error::RuntimeUnavailable)?;
+        rx.await.map_err(|_| Error::ResponseDropped)?
     }
 }

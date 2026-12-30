@@ -10,7 +10,7 @@ use tokio::{sync::mpsc, task::JoinSet};
 
 use crate::ble::session::{SessionEvent, SessionHandle, SessionIdGen};
 use crate::ble::{BleCommand, Error, Event, cfg::POLL_INTERVALL};
-use crate::ble::{ConnectedSession, DeviceId, DiscoveredDevice};
+use crate::ble::{BleResult, ConnectedSession, DeviceId, DiscoveredDevice};
 
 pub const SESSION_EVENT_BUFFER_SIZE: usize = 128;
 
@@ -66,9 +66,7 @@ impl BleActor {
             tokio::select! {
                 c = commands.recv() => {
                     let Some(c) = c else { break };
-                    if !self.handle_command(c).await {
-                        break
-                    }
+                    self.handle_command(c).await
                 }
                 Some(se) = self.session_rx.recv() => {
                     self.handle_session_event(se);
@@ -153,14 +151,18 @@ impl BleActor {
         }
     }
 
-    async fn handle_command(&mut self, command: BleCommand) -> bool {
+    async fn handle_command(&mut self, command: BleCommand) {
         match command {
-            BleCommand::StartScan => self.set_scanning(true).await,
-            BleCommand::StopScan => self.set_scanning(false).await,
+            BleCommand::StartScan(respond_to) => {
+                let _ = respond_to.send(self.set_scanning(true).await);
+            }
+            BleCommand::StopScan(respond_to) => {
+                let _ = respond_to.send(self.set_scanning(false).await);
+            }
             BleCommand::Connect { id, respond_to } => {
                 // only one session per device allowed
                 if self.sessions.contains_key(&id) {
-                    return true;
+                    return;
                 }
 
                 let handle = SessionHandle::spawn(
@@ -176,8 +178,6 @@ impl BleActor {
                         connect_reply: Some(respond_to),
                     },
                 );
-
-                true
             }
             BleCommand::ResolveByString { id, respond_to } => {
                 let device: Result<DiscoveredDevice, Error> =
@@ -190,41 +190,27 @@ impl BleActor {
 
                 // TODO: logging could be introduced here
                 let _ = respond_to.send(device);
-
-                true
             }
         }
     }
 
-    fn send_event(&self, event: Event) -> bool {
+    fn send_event(&self, event: Event) {
         if self.event_tx.send(event).is_err() {
-            // TODO: add logging
-            // tracing::debug!("BleEvent receiver dropped; stopping BLE command loop");
-            return false;
+            tracing::debug!("Tried to send event, but the receiver channel was already dropped");
         }
-        true
     }
 
-    async fn set_scanning(&mut self, enable: bool) -> bool {
-        let res = if enable {
-            self.adapter.start_scan(ScanFilter::default()).await
+    async fn set_scanning(&mut self, enable: bool) -> BleResult<()> {
+        if enable {
+            self.adapter.start_scan(ScanFilter::default()).await?;
+            self.send_event(Event::ScanStarted);
         } else {
-            self.adapter.stop_scan().await
+            self.adapter.stop_scan().await?;
+            self.send_event(Event::ScanStopped);
         };
+        self.scanning = enable;
 
-        let event = match res {
-            Ok(()) => {
-                self.scanning = enable;
-                if enable {
-                    Event::ScanStarted
-                } else {
-                    Event::ScanStopped
-                }
-            }
-            Err(err) => Event::Error(Error::Backend(err)),
-        };
-
-        self.send_event(event)
+        Ok(())
     }
 
     async fn resolve_peripheral_by_str(adapter: &Adapter, target_id: &str) -> Option<Peripheral> {

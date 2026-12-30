@@ -1,11 +1,11 @@
-use crate::ble::{Error, Event, BleHandle, actor::BleActor};
+use crate::ble::{Error, Event, RuntimeHandle, actor::BleActor};
 use btleplug::{api::Manager as _, platform::Manager};
 
 use tokio::{sync::mpsc, task::JoinHandle};
 
 pub struct BleRuntime {
     task: JoinHandle<()>,
-    pub handle: BleHandle,
+    pub handle: RuntimeHandle,
     pub events: mpsc::UnboundedReceiver<Event>,
 }
 
@@ -29,7 +29,7 @@ impl BleRuntime {
 
         Ok(Self {
             task,
-            handle: BleHandle::new(command_tx),
+            handle: RuntimeHandle::new(command_tx),
             events: event_rx,
         })
     }

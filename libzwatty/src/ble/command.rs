@@ -1,6 +1,6 @@
 use tokio::sync::oneshot;
 
-use crate::ble::{DeviceHandle, DeviceId, DeviceSnapshot, DiscoveredDevice, Error};
+use crate::ble::{BleResult, DeviceHandle, DeviceId, DeviceSnapshot, DiscoveredDevice};
 
 pub struct ConnectedSession {
     pub snapshot: DeviceSnapshot,
@@ -8,15 +8,15 @@ pub struct ConnectedSession {
 }
 
 pub enum BleCommand {
-    StartScan,
-    StopScan,
+    StartScan(oneshot::Sender<BleResult<()>>),
+    StopScan(oneshot::Sender<BleResult<()>>),
     Connect {
         id: DeviceId,
-        respond_to: oneshot::Sender<Result<ConnectedSession, Error>>,
+        respond_to: oneshot::Sender<BleResult<ConnectedSession>>,
     },
     ResolveByString {
         id: String,
-        respond_to: oneshot::Sender<Result<DiscoveredDevice, Error>>,
+        respond_to: oneshot::Sender<BleResult<DiscoveredDevice>>,
     },
     // TODO: add this later to create a simple to use api (avoid manual round trip)
     // BleCommand::ConnectByString(String)
