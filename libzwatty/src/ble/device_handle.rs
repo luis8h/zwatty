@@ -3,14 +3,7 @@ use tokio::sync::{
     oneshot::{self},
 };
 
-use crate::ble::{DeviceSnapshot, session::SessionCmd};
-
-#[derive(Debug, thiserror::Error)]
-pub enum Error {
-    #[error("Session not available any more")]
-    SessionUnavailable,
-}
-pub type DeviceResult<T> = Result<T, Error>;
+use crate::ble::{BleResult, DeviceSnapshot, Error, session::SessionCmd};
 
 #[derive(Clone, Debug)]
 pub struct DeviceHandle {
@@ -22,7 +15,7 @@ impl DeviceHandle {
         Self { cmd_tx }
     }
 
-    pub async fn snapshot(&self) -> DeviceResult<DeviceSnapshot> {
+    pub async fn snapshot(&self) -> BleResult<DeviceSnapshot> {
         let (tx, rx) = oneshot::channel();
         self.cmd_tx
             .send(SessionCmd::Snapshot(tx))
@@ -31,7 +24,7 @@ impl DeviceHandle {
         rx.await.map_err(|_| Error::SessionUnavailable)
     }
 
-    pub async fn disconnect(&self) -> DeviceResult<()> {
+    pub async fn disconnect(&self) -> BleResult<()> {
         self.cmd_tx
             .send(SessionCmd::Disconnect)
             .await

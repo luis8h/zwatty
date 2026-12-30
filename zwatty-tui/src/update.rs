@@ -1,4 +1,4 @@
-use libzwatty::ble::{BleCommand, BleError, BleHandle};
+use libzwatty::ble::{BleCommand, Error, BleHandle};
 use libzwatty::ble;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use tokio::sync::mpsc::UnboundedSender;
@@ -75,7 +75,7 @@ fn on_key(app: &mut App, key: KeyEvent, ble: &BleHandle, event_tx: &UnboundedSen
             let event_tx = event_tx.clone();
 
             tokio::spawn(async move {
-                let result: Result<(), BleError> = async {
+                let result: Result<(), Error> = async {
                     // TODO: to improve this later and remove the extra round trip, the tui (or the library)
                     let device = ble.find_by_id_string(selected_id).await?;
                     ble.send(BleCommand::Connect(device.id))?;

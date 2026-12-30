@@ -1,6 +1,6 @@
 use tokio::sync::oneshot;
 
-use crate::ble::{DeviceSnapshot, DeviceId, session::{Error, SessionId}};
+use crate::ble::{DeviceId, DeviceSnapshot, Error, session::SessionId};
 
 pub enum SessionCmd {
     Disconnect,

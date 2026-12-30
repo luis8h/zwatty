@@ -8,15 +8,15 @@ use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::sync::oneshot;
 use tokio::{sync::mpsc, task::JoinSet};
 
-use crate::ble::session::{self, SessionEvent, SessionHandle, SessionIdGen};
-use crate::ble::{BleCommand, BleError, Event, cfg::POLL_INTERVALL};
+use crate::ble::session::{SessionEvent, SessionHandle, SessionIdGen};
+use crate::ble::{BleCommand, Error, Event, cfg::POLL_INTERVALL};
 use crate::ble::{ConnectedSession, DeviceId, DiscoveredDevice};
 
 pub const SESSION_EVENT_BUFFER_SIZE: usize = 128;
 
 pub struct SessionEntry {
     handle: SessionHandle,
-    connect_reply: Option<oneshot::Sender<Result<ConnectedSession, session::Error>>>,
+    connect_reply: Option<oneshot::Sender<Result<ConnectedSession, Error>>>,
 }
 
 pub struct BleActor {
@@ -111,7 +111,7 @@ impl BleActor {
                     .collect();
                     Event::DevicesUpdated(devices)
                 }
-                Err(err) => Event::Error(BleError::BleError(err)),
+                Err(err) => Event::Error(Error::Backend(err)),
             };
             // TODO: log/handle error
             let _ = tx.send(event);
@@ -180,12 +180,12 @@ impl BleActor {
                 true
             }
             BleCommand::ResolveByString { id, respond_to } => {
-                let device: Result<DiscoveredDevice, BleError> =
+                let device: Result<DiscoveredDevice, Error> =
                     match Self::resolve_peripheral_by_str(&self.adapter, &id).await {
                         Some(peripheral) => DiscoveredDevice::load_from_peripheral(&peripheral)
                             .await
-                            .map_err(BleError::from),
-                        None => Err(BleError::DeviceNotFound),
+                            .map_err(Error::from),
+                        None => Err(Error::DeviceNotFound),
                     };
 
                 // TODO: logging could be introduced here
@@ -221,7 +221,7 @@ impl BleActor {
                     Event::ScanStopped
                 }
             }
-            Err(err) => Event::Error(BleError::BleError(err)),
+            Err(err) => Event::Error(Error::Backend(err)),
         };
 
         self.send_event(event)

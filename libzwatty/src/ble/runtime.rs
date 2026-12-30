@@ -1,4 +1,4 @@
-use crate::ble::{BleError, Event, BleHandle, actor::BleActor};
+use crate::ble::{Error, Event, BleHandle, actor::BleActor};
 use btleplug::{api::Manager as _, platform::Manager};
 
 use tokio::{sync::mpsc, task::JoinHandle};
@@ -10,7 +10,7 @@ pub struct BleRuntime {
 }
 
 impl BleRuntime {
-    pub async fn spawn() -> Result<Self, BleError> {
+    pub async fn spawn() -> Result<Self, Error> {
         let (command_tx, command_rx) = mpsc::unbounded_channel();
         let (event_tx, event_rx) = mpsc::unbounded_channel();
 
@@ -20,7 +20,7 @@ impl BleRuntime {
             .await?
             .into_iter()
             .next()
-            .ok_or(BleError::NoAdapter)?;
+            .ok_or(Error::NoAdapter)?;
 
         let task = tokio::spawn(async move {
             let actor = BleActor::new(adapter, event_tx);

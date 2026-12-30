@@ -7,7 +7,7 @@ use tokio_stream::StreamExt as _;
 use tokio_util::sync::CancellationToken;
 
 use crate::ble::{
-    DeviceId, DeviceSnapshot, session::{CloseReason, Error, SessionCmd, SessionEvent, SessionId, ftms::discover_streams},
+    DeviceId, DeviceSnapshot, Error, session::{CloseReason, SessionCmd, SessionEvent, SessionId, ftms::discover_streams},
 };
 
 pub async fn run_session(
@@ -22,25 +22,25 @@ pub async fn run_session(
         let peripheral: Peripheral = match adapter.peripheral(device_id.as_ref()).await {
             Ok(peripheral) => peripheral,
             Err(btleplug::Error::DeviceNotFound) => return CloseReason::DeviceNotFound,
-            Err(err) => return CloseReason::Error(Error::Ble(err)),
+            Err(err) => return CloseReason::Error(Error::Backend(err)),
         };
 
         if let Err(err) = peripheral.connect().await {
-            return CloseReason::Error(Error::Ble(err));
+            return CloseReason::Error(Error::Backend(err));
         }
 
         if let Err(err) = peripheral.discover_services().await {
-            return CloseReason::Error(Error::Ble(err));
+            return CloseReason::Error(Error::Backend(err));
         }
 
         let properties = match peripheral.properties().await {
             Ok(properties) => properties,
-            Err(err) => return CloseReason::Error(Error::Ble(err)),
+            Err(err) => return CloseReason::Error(Error::Backend(err)),
         };
 
         let mut notifications = match peripheral.notifications().await {
             Ok(notifications) => notifications,
-            Err(err) => return CloseReason::Error(Error::Ble(err)),
+            Err(err) => return CloseReason::Error(Error::Backend(err)),
         };
 
         let snapshot = DeviceSnapshot {

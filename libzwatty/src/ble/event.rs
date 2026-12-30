@@ -1,4 +1,4 @@
-use crate::ble::{BleError, DeviceHandle, DeviceSnapshot, DiscoveredDevice};
+use crate::ble::{Error, DeviceHandle, DeviceSnapshot, DiscoveredDevice};
 
 
 // TODO: add Connecting(id) event to let the frontend know (maybe to show a loading spinner)
@@ -7,7 +7,7 @@ pub enum Event {
     DevicesUpdated(Vec<DiscoveredDevice>),
     ScanStarted,
     ScanStopped,
-    Error(BleError),
+    Error(Error),
     DeviceConnected{device: DeviceSnapshot, handle: DeviceHandle},
 }
 
