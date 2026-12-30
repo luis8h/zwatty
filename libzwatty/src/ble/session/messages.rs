@@ -7,6 +7,7 @@ pub enum SessionCmd {
     Snapshot(oneshot::Sender<DeviceSnapshot>),
 }
 
+#[derive(Debug)]
 pub enum CloseReason {
     DeviceNotFound,
     ReceivedCloseCmd,

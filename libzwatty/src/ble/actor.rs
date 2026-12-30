@@ -118,12 +118,9 @@ impl BleActor {
 
     fn handle_session_event(&mut self, event: SessionEvent) {
         match event {
-            SessionEvent::SessionClosed {
-                device_id,
-                reason: _,
-            } => {
-                // TODO: maybe additional handling here (e.g. send reason to ext event)
+            SessionEvent::SessionClosed { device_id, reason } => {
                 self.sessions.remove(&device_id);
+                self.send_event(Event::SessionClosed(device_id, reason));
             }
             SessionEvent::SessionReady {
                 device,
@@ -132,6 +129,7 @@ impl BleActor {
                 let Some(entry) = self.sessions.get_mut(&device.id) else {
                     // TODO: log error (should never happen) -> only with very
                     // fast disconnect maybe?
+                    self.send_event(Event::Error(Error::SessionAlreadyExists));
                     return;
                 };
 
@@ -147,6 +145,9 @@ impl BleActor {
                         todo!();
                     }
                 }
+
+                // TODO: maybe also send a event so that anybody listening to the event stream gets
+                // notified about the conenction
             }
         }
     }

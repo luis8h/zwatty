@@ -38,6 +38,7 @@ impl ToastLevel {
     }
 }
 
+#[derive(Debug)]
 pub struct Toast {
     pub message: String,
     pub level: ToastLevel,
@@ -124,7 +125,7 @@ impl ToastStack {
 }
 
 fn toast_box_size(toast: &Toast, area: Rect) -> (u16, u16) {
-    let max_width = area.width.saturating_sub(4).min(48).max(12);
+    let max_width = area.width.saturating_sub(4).clamp(12, 48);
     let content_width = (toast.message.chars().count() as u16 + 2).clamp(12, max_width);
     let box_width = content_width + 2;
 

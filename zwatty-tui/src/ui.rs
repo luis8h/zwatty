@@ -1,8 +1,15 @@
 use ratatui::{
-    Frame, layout::{Constraint, Flex, Layout}, style::{Color, Modifier, Style}, text::{Line, Span}, widgets::{Block, List, ListItem},
+    Frame,
+    layout::{Constraint, Flex, Layout},
+    style::{Color, Modifier, Style},
+    text::{Line, Span},
+    widgets::{Block, List, ListItem},
 };
 
-use crate::{app::App, toasts::render_toast_stack};
+use crate::{
+    app::{App, visible_devices},
+    toasts::render_toast_stack,
+};
 
 pub fn render(app: &mut App, frame: &mut Frame) {
     let [sidebar_area, main_area] =
@@ -17,10 +24,7 @@ pub fn render(app: &mut App, frame: &mut Frame) {
 
     frame.render_widget(checkbox_line("scanning", app.scan_enabled, false), c2);
 
-    let list_items: Vec<ListItem> = app
-        .devices
-        .iter()
-        .filter(|d| !app.filter_enabled || d.is_supported)
+    let list_items: Vec<ListItem> = visible_devices(&app.devices, app.filter_enabled)
         .map(|d| {
             let color = if d.is_supported {
                 Color::Cyan

@@ -11,10 +11,13 @@ use tokio::{
     time::{self, MissedTickBehavior},
 };
 
+use crate::toasts::Toast;
+
 /// Events produced by your own async tasks (BLE, etc.).
 #[derive(Debug)]
 pub enum AppEvent {
     Ble(ble::Event),
+    Toast(Toast),
 }
 
 /// Everything the main loop can receive.
