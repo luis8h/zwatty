@@ -1,13 +1,8 @@
 use tokio::sync::oneshot;
 
-use crate::ble::{BleResult, DeviceHandle, DeviceId, DeviceSnapshot, DiscoveredDevice};
+use crate::ble::{BleResult, ConnectedSession, DeviceId, DiscoveredDevice};
 
-pub struct ConnectedSession {
-    pub snapshot: DeviceSnapshot,
-    pub handle: DeviceHandle,
-}
-
-pub enum BleCommand {
+pub(super) enum BleCommand {
     StartScan(oneshot::Sender<BleResult<()>>),
     StopScan(oneshot::Sender<BleResult<()>>),
     Connect {

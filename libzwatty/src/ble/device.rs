@@ -1,3 +1,4 @@
+use crate::ble::DeviceHandle;
 use crate::ble::session::StreamDescriptor;
 
 use super::cfg::FTMS_UUID;
@@ -59,4 +60,9 @@ pub struct DeviceSnapshot {
     pub id: DeviceId,
     pub name: Option<String>,
     pub streams: Vec<StreamDescriptor>,
+}
+
+pub struct ConnectedSession {
+    pub snapshot: DeviceSnapshot,
+    pub handle: DeviceHandle,
 }

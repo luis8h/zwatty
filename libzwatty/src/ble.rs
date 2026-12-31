@@ -15,5 +15,4 @@ pub use device::*;
 pub use handle::*;
 pub use error::*;
 pub use event::*;
-pub use command::*;
 pub use device_handle::*;

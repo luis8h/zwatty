@@ -15,7 +15,7 @@ impl From<DiscoveredDevice> for BleDeviceWrapper {
         let name_str = value.name.unwrap_or("<unknown name>".into());
         Self {
             name: name_str,
-            id: value.id.into(),
+            id: value.id,
             is_supported: value.is_supported,
         }
     }

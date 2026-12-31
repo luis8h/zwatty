@@ -8,8 +8,9 @@ use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::sync::oneshot;
 use tokio::{sync::mpsc, task::JoinSet};
 
+use crate::ble::command::BleCommand;
 use crate::ble::session::{SessionEvent, SessionHandle, SessionIdGen};
-use crate::ble::{BleCommand, Error, Event, cfg::POLL_INTERVALL};
+use crate::ble::{Error, Event, cfg::POLL_INTERVALL};
 use crate::ble::{BleResult, ConnectedSession, DeviceId, DiscoveredDevice};
 
 pub const SESSION_EVENT_BUFFER_SIZE: usize = 128;

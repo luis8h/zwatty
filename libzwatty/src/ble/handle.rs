@@ -3,11 +3,9 @@ use crate::ble::ConnectedSession;
 use crate::ble::DeviceId;
 use crate::ble::DiscoveredDevice;
 use crate::ble::Error;
+use crate::ble::command::BleCommand;
 use tokio::sync::mpsc::UnboundedSender;
-use tokio::sync::mpsc::error::SendError;
 use tokio::sync::oneshot;
-
-use super::BleCommand;
 
 #[derive(Clone)]
 pub struct RuntimeHandle {
@@ -15,12 +13,8 @@ pub struct RuntimeHandle {
 }
 
 impl RuntimeHandle {
-    pub fn new(command_tx: UnboundedSender<BleCommand>) -> Self {
+    pub(super) fn new(command_tx: UnboundedSender<BleCommand>) -> Self {
         Self { cmd_tx: command_tx }
-    }
-
-    pub fn send(&self, command: BleCommand) -> Result<(), SendError<BleCommand>> {
-        self.cmd_tx.send(command)
     }
 
     pub async fn find_by_id_string(&self, id: impl Into<String>) -> BleResult<DiscoveredDevice> {
